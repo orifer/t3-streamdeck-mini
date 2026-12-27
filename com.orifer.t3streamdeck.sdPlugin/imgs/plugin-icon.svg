@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <rect width="144" height="144" rx="24" fill="#0f172a"/>
+  <rect x="8" y="8" width="128" height="128" rx="18" fill="none" stroke="#38bdf8" stroke-width="4"/>
+  <text x="72" y="86" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="52" font-weight="800" fill="#f8fafc">T3</text>
+</svg>

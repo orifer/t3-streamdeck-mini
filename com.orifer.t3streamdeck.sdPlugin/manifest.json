@@ -1,0 +1,78 @@
+{
+  "SDKVersion": 2,
+  "Author": "orifer",
+  "Name": "T3 Code Deck",
+  "Description": "Monitor T3 Code usage limits, daily cost, and active threads on a 6-button Stream Deck (Windows).",
+  "Icon": "imgs/plugin-icon",
+  "CodePath": "plugin.js",
+  "Category": "T3 Code",
+  "CategoryIcon": "imgs/plugin-icon",
+  "Version": "1.0.0",
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "Nodejs": {
+    "Version": "20",
+    "Debug": "enabled"
+  },
+  "Actions": [
+    {
+      "Icon": "imgs/plugin-icon",
+      "Name": "Quota / Limits",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Shows T3 Code subscription quota remaining % and resets",
+      "UUID": "com.orifer.t3streamdeck.limits",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
+      "Name": "Daily Cost",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Shows today's API-equivalent cost and cache savings",
+      "UUID": "com.orifer.t3streamdeck.cost",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
+      "Name": "Thread Status",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Shows an active T3 Code thread status; press to open T3 Code",
+      "UUID": "com.orifer.t3streamdeck.thread",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
+      "Name": "T3 Server & Refresh",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Shows T3 Code status and forces a refresh on press",
+      "UUID": "com.orifer.t3streamdeck.refresh",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    }
+  ]
+}
