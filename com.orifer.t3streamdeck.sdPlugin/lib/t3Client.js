@@ -1,11 +1,26 @@
 const { execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const T3_CMD = process.env.T3_CMD_PATH || 't3.cmd';
+const T3_CMD = process.env.T3_CMD_PATH || (process.platform === 'win32' ? 't3.cmd' : 't3');
+const DEFAULT_PROJECTS_FILE = path.join(__dirname, '..', 'projects.json');
 
-function runT3(args, timeoutMs = 8000) {
+const WORKING_STATUSES = new Set(['running', 'starting', 'preparing', 'queued']);
+const THIRD_PARTY_RE = /(^3p[-_]|claude|gpt|\b3p\b)/i;
+
+function spawnT3(args, opts, callback) {
+  const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(T3_CMD);
+  if (isWinBatch) {
+    const comspec = process.env.ComSpec || 'cmd.exe';
+    return execFile(comspec, ['/d', '/c', T3_CMD, ...args], { ...opts, windowsHide: true }, callback);
+  }
+  return execFile(T3_CMD, args, { ...opts, windowsHide: true }, callback);
+}
+
+function runT3(args, { timeoutMs = 8000, cwd } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(T3_CMD, args, { timeout: timeoutMs, windowsHide: true, shell: true }, (err, stdout, stderr) => {
+    spawnT3(args, { timeout: timeoutMs, cwd }, (err, stdout, stderr) => {
       if (err) {
         return reject(new Error(stderr?.trim() || err.message));
       }
@@ -18,25 +33,298 @@ function runT3(args, timeoutMs = 8000) {
   });
 }
 
-async function fetchLimits() {
-  return runT3(['usage', 'limits']);
+function isThirdPartyWindow(win) {
+  const id = String(win?.id || '');
+  const label = String(win?.label || '');
+  return THIRD_PARTY_RE.test(id) || THIRD_PARTY_RE.test(label);
 }
 
-async function fetchCost() {
-  return runT3(['usage', 'cost']);
+function normalizeQuotaWindow(win) {
+  if (!win) return null;
+  const rawRemaining =
+    typeof win.remainingPercent === 'number'
+      ? win.remainingPercent
+      : typeof win.usedPercent === 'number'
+      ? 100 - win.usedPercent
+      : null;
+
+  if (rawRemaining === null || Number.isNaN(rawRemaining)) return null;
+
+  return {
+    id: win.id || win.kind || 'unknown',
+    kind: win.kind || null,
+    label: win.label || (win.kind === 'weekly' ? 'Weekly' : 'Session'),
+    remainingPercent: Math.max(0, Math.min(100, Math.round(rawRemaining))),
+    usedPercent: typeof win.usedPercent === 'number' ? win.usedPercent : null,
+    resetsAt: win.resetsAt || null,
+    windowDurationMins: typeof win.windowDurationMins === 'number' ? win.windowDurationMins : null,
+  };
 }
 
-async function fetchThreads() {
-  return runT3(['thread', 'list', '--json']);
+function parseQuotaLimits(raw) {
+  const account = Array.isArray(raw?.accounts) ? raw.accounts[0] : null;
+  const windows = Array.isArray(account?.limits?.windows) ? account.limits.windows : [];
+  const primaryWindows = windows.filter((w) => !isThirdPartyWindow(w));
+
+  const sessionRaw =
+    primaryWindows.find((w) => w.id === 'gemini-5h') ||
+    primaryWindows.find((w) => w.kind === 'session') ||
+    null;
+
+  const weeklyRaw =
+    primaryWindows.find((w) => w.id === 'gemini-weekly') ||
+    primaryWindows.find((w) => w.kind === 'weekly') ||
+    null;
+
+  return {
+    online: true,
+    cached: Boolean(raw?.cached),
+    readAt: raw?.readAt || null,
+    checkedAt: account?.limits?.checkedAt || raw?.readAt || null,
+    session: normalizeQuotaWindow(sessionRaw),
+    weekly: normalizeQuotaWindow(weeklyRaw),
+  };
 }
 
-function openT3App() {
-  execFile(T3_CMD, ['app'], { windowsHide: true, shell: true }, () => {});
+function formatResetCountdown(resetsAt, nowMs = Date.now()) {
+  if (!resetsAt) return '';
+  const targetMs = Date.parse(resetsAt);
+  if (Number.isNaN(targetMs)) return '';
+
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) return 'NOW';
+
+  const totalMins = Math.ceil(diffMs / 60000);
+  if (totalMins < 60) return `${totalMins}m`;
+
+  const totalHours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (totalHours < 24) {
+    return mins > 0 ? `${totalHours}h${mins}m` : `${totalHours}h`;
+  }
+
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  return hours > 0 ? `${days}d${hours}h` : `${days}d`;
+}
+
+function isSnoozed(thread, nowMs) {
+  if (thread?.snoozed === true) return true;
+  if (thread?.snoozedUntil) {
+    const until = Date.parse(thread.snoozedUntil);
+    if (!Number.isNaN(until) && until > nowMs) return true;
+  }
+  return false;
+}
+
+function normalizeThread(t, projectRef = null) {
+  const status = String(t?.status || 'idle').toLowerCase();
+  const updatedMs = Date.parse(t?.updatedAt || t?.createdAt || 0) || 0;
+  return {
+    threadId: t.threadId || t.id,
+    projectId: t.projectId || null,
+    projectPath: t.projectPath || projectRef || null,
+    title: String(t.title || t.name || 'Untitled').trim(),
+    link: t.link || null,
+    status,
+    waitingForInput: Boolean(t.waitingForInput),
+    blockedOnThreadWait: Boolean(t.blockedOnThreadWait),
+    pinned: Boolean(t.pinned),
+    updatedAt: t.updatedAt || t.createdAt || null,
+    updatedMs,
+  };
+}
+
+function classifyThreads(rawThreads, nowMs = Date.now()) {
+  const list = Array.isArray(rawThreads) ? rawThreads : [];
+  const attention = [];
+  const working = [];
+  const idle = [];
+
+  for (const raw of list) {
+    if (!raw || !raw.threadId) continue;
+    if (raw.settled === true || raw.settledAt) continue;
+    if (raw.archived === true) continue;
+    if (isSnoozed(raw, nowMs)) continue;
+    if (raw.parentThreadId || raw.relationshipToParent === 'subagent') continue;
+
+    const thread = normalizeThread(raw, raw.projectPath || null);
+
+    if (thread.status === 'failed' || thread.status === 'waiting' || thread.waitingForInput) {
+      thread.bucket = 'attention';
+      thread.attentionReason = thread.status === 'failed' ? 'failed' : 'waiting';
+      attention.push(thread);
+    } else if (WORKING_STATUSES.has(thread.status)) {
+      thread.bucket = 'working';
+      thread.attentionReason = null;
+      working.push(thread);
+    } else {
+      thread.bucket = 'idle';
+      thread.attentionReason = null;
+      idle.push(thread);
+    }
+  }
+
+  const byNewest = (a, b) => b.updatedMs - a.updatedMs;
+  attention.sort((a, b) => {
+    if (a.attentionReason !== b.attentionReason) {
+      return a.attentionReason === 'failed' ? -1 : 1;
+    }
+    return byNewest(a, b);
+  });
+  working.sort(byNewest);
+  idle.sort(byNewest);
+
+  const priorityQueue = [...attention, ...working, ...idle];
+  const failedCount = attention.filter((t) => t.attentionReason === 'failed').length;
+  const waitingCount = attention.length - failedCount;
+
+  return {
+    attention,
+    working,
+    idle,
+    priorityQueue,
+    hasFailed: failedCount > 0,
+    counts: {
+      attention: attention.length,
+      failed: failedCount,
+      waiting: waitingCount,
+      working: working.length,
+      idle: idle.length,
+      total: priorityQueue.length,
+    },
+  };
+}
+
+function dedupeProjects(entries) {
+  const seen = new Set();
+  const result = [];
+  for (const entry of entries) {
+    const trimmed = String(entry || '').trim();
+    if (!trimmed) continue;
+    const key = process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+function loadConfiguredProjects({
+  configPath = DEFAULT_PROJECTS_FILE,
+  envProjects = process.env.T3_PROJECTS,
+  extraProjects = [],
+  includeDefaultScratch = true,
+} = {}) {
+  const candidates = [];
+
+  if (Array.isArray(extraProjects)) {
+    candidates.push(...extraProjects);
+  }
+
+  if (typeof envProjects === 'string' && envProjects.trim()) {
+    candidates.push(...envProjects.split(/[;,]/));
+  }
+
+  if (configPath && fs.existsSync(configPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      const list = Array.isArray(parsed) ? parsed : parsed?.projects;
+      if (Array.isArray(list)) {
+        candidates.push(...list);
+      }
+    } catch {
+      // Ignore malformed config file; fall back to other sources.
+    }
+  }
+
+  if (includeDefaultScratch) {
+    const scratchDir = path.join(os.homedir(), '.t3', 'scratch');
+    if (fs.existsSync(scratchDir)) {
+      candidates.push(scratchDir);
+    }
+  }
+
+  return dedupeProjects(candidates);
+}
+
+async function fetchQuota() {
+  const raw = await runT3(['usage', 'limits']);
+  return parseQuotaLimits(raw);
+}
+
+async function fetchProjectThreads(projectRef) {
+  const args = projectRef ? ['thread', 'list', '--project', projectRef, '--json'] : ['thread', 'list', '--json'];
+  const raw = await runT3(args);
+  const threads = Array.isArray(raw) ? raw : raw?.threads || [];
+  return threads.map((t) => ({
+    ...t,
+    projectPath: projectRef && fs.existsSync(projectRef) ? projectRef : t.projectPath || null,
+  }));
+}
+
+async function fetchSessions({ projects, configPath, includeDefaultScratch = true } = {}) {
+  const targets =
+    Array.isArray(projects) && projects.length > 0
+      ? dedupeProjects(projects)
+      : loadConfiguredProjects({ configPath, includeDefaultScratch });
+
+  const queryTargets = targets.length > 0 ? targets : [null];
+  const results = await Promise.allSettled(queryTargets.map((p) => fetchProjectThreads(p)));
+
+  const byId = new Map();
+  let anySucceeded = false;
+  let lastError = null;
+
+  for (const res of results) {
+    if (res.status === 'fulfilled') {
+      anySucceeded = true;
+      for (const thread of res.value) {
+        if (!thread?.threadId) continue;
+        const existing = byId.get(thread.threadId);
+        if (!existing || Date.parse(thread.updatedAt || 0) > Date.parse(existing.updatedAt || 0)) {
+          byId.set(thread.threadId, thread);
+        }
+      }
+    } else {
+      lastError = res.reason?.message || String(res.reason);
+    }
+  }
+
+  if (!anySucceeded) {
+    throw new Error(lastError || 'Unable to fetch T3 Code sessions');
+  }
+
+  return {
+    online: true,
+    projectsQueried: queryTargets.filter(Boolean).length,
+    ...classifyThreads(Array.from(byId.values())),
+  };
+}
+
+function openT3App(projectPath) {
+  const args = projectPath ? ['app', projectPath] : ['app'];
+  spawnT3(args, {}, () => {});
+}
+
+function openThread(thread) {
+  if (thread?.projectPath && fs.existsSync(thread.projectPath)) {
+    openT3App(thread.projectPath);
+    return;
+  }
+  openT3App();
 }
 
 module.exports = {
-  fetchLimits,
-  fetchCost,
-  fetchThreads,
+  // Primary redesigned API
+  fetchQuota,
+  fetchSessions,
+  openThread,
   openT3App,
+  loadConfiguredProjects,
+  // Pure helpers exported for unit testing & renderers
+  parseQuotaLimits,
+  classifyThreads,
+  formatResetCountdown,
+  isThirdPartyWindow,
 };

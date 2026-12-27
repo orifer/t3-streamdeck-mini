@@ -1,20 +1,24 @@
-const assert = require('assert');
-const { fetchLimits, fetchCost } = require('../com.orifer.t3streamdeck.sdPlugin/lib/t3Client');
+const assert = require('node:assert/strict');
+const { fetchQuota, fetchSessions } = require('../com.orifer.t3streamdeck.sdPlugin/lib/t3Client');
 const { renderKey } = require('../com.orifer.t3streamdeck.sdPlugin/lib/svgRenderer');
 
 async function main() {
   const svgUri = renderKey({ topLabel: 'QUOTA', mainText: '89%', subText: 'Weekly', progress: 89 });
   assert(svgUri.startsWith('data:image/svg+xml;charset=utf8,'), 'Expected SVG data URI');
 
-  const limits = await fetchLimits();
-  assert(Array.isArray(limits.accounts), 'Expected accounts array from t3 usage limits');
+  const quota = await fetchQuota();
+  assert.equal(quota.online, true, 'Expected online quota response');
+  assert(quota.session, 'Expected primary session quota window');
+  assert(quota.weekly, 'Expected primary weekly quota window');
 
-  const cost = await fetchCost();
-  assert(typeof cost.costUsd === 'number', 'Expected numeric costUsd from t3 usage cost');
+  const sessions = await fetchSessions();
+  assert.equal(sessions.online, true, 'Expected online sessions response');
+  assert(typeof sessions.counts.total === 'number', 'Expected numeric session count');
 
   console.log('Smoke test passed:', {
-    accounts: limits.accounts.length,
-    costUsd: Number(cost.costUsd.toFixed(2)),
+    sessionRemaining: `${quota.session.remainingPercent}%`,
+    weeklyRemaining: `${quota.weekly.remainingPercent}%`,
+    sessions: sessions.counts,
   });
 }
 
