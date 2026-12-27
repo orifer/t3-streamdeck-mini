@@ -1,12 +1,13 @@
 {
   "name": "t3-streamdeck-mini",
-  "version": "1.0.0",
-  "description": "Windows Stream Deck (6-key) plugin for T3 Code info, usage limits, daily cost, and active threads",
+  "version": "2.0.0",
+  "description": "Glanceable 6-key Windows Stream Deck plugin for T3 Code primary quotas and live session states",
   "main": "com.orifer.t3streamdeck.sdPlugin/plugin.js",
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:smoke": "node test/smoke.js",
     "preview": "node scripts/preview.js",
+    "pack": "node scripts/pack.js",
     "install-plugin": "powershell -ExecutionPolicy Bypass -File scripts/install.ps1"
   },
   "keywords": ["stream-deck", "elgato", "t3-code", "windows"],

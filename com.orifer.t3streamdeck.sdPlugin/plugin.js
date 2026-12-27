@@ -1,6 +1,33 @@
 const WebSocket = require('ws');
-const { fetchLimits, fetchCost, fetchThreads, openT3App } = require('./lib/t3Client');
-const { renderKey } = require('./lib/svgRenderer');
+const {
+  fetchQuota,
+  fetchSessions,
+  openThread,
+  openT3App,
+  formatResetCountdown,
+} = require('./lib/t3Client');
+const {
+  renderQuotaKey,
+  renderAttentionKey,
+  renderWorkingKey,
+  renderIdleKey,
+  renderSpotlightKey,
+} = require('./lib/svgRenderer');
+
+const ACTIONS = {
+  QUOTA_SESSION: 'com.orifer.t3streamdeck.quota.session',
+  QUOTA_WEEKLY: 'com.orifer.t3streamdeck.quota.weekly',
+  ATTENTION: 'com.orifer.t3streamdeck.attention',
+  WORKING: 'com.orifer.t3streamdeck.working',
+  IDLE: 'com.orifer.t3streamdeck.idle',
+  SPOTLIGHT: 'com.orifer.t3streamdeck.spotlight',
+};
+
+const SESSION_POLL_MS = 4000;
+const QUOTA_POLL_MS = 60000;
+const ANIMATION_TICK_MS = 1200;
+const RESET_PEEK_MS = 3000;
+const LONG_PRESS_MS = 450;
 
 function parseArgs(argv) {
   const args = {};
@@ -12,198 +39,362 @@ function parseArgs(argv) {
   return args;
 }
 
-const { port, pluginUUID, registerEvent } = parseArgs(process.argv);
-if (!port || !pluginUUID || !registerEvent) {
-  console.error('Missing Stream Deck launch arguments (-port, -pluginUUID, -registerEvent).');
-  process.exit(1);
-}
+function createPluginController({
+  sendImage,
+  fetchQuotaFn = fetchQuota,
+  fetchSessionsFn = fetchSessions,
+  openThreadFn = openThread,
+  openT3AppFn = openT3App,
+  nowFn = () => Date.now(),
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+} = {}) {
+  const contexts = new Map(); // context -> { action, settings }
+  const pressTimers = new Map(); // context -> { timer, handledLongPress }
 
-const ws = new WebSocket(`ws://127.0.0.1:${port}`);
-const contexts = new Map(); // context -> { action, settings, windowIndex, threadIndex }
-let cache = {
-  limits: null,
-  cost: null,
-  threads: [],
-  online: false,
-  lastError: null,
-};
+  const state = {
+    quota: {
+      online: false,
+      session: null,
+      weekly: null,
+      syncing: false,
+    },
+    sessions: {
+      online: false,
+      attention: [],
+      working: [],
+      idle: [],
+      priorityQueue: [],
+      hasFailed: false,
+      counts: { attention: 0, failed: 0, waiting: 0, working: 0, idle: 0, total: 0 },
+    },
+    showResetUntil: {
+      session: 0,
+      weekly: 0,
+    },
+    cursors: {
+      attention: 0,
+      working: 0,
+      idle: 0,
+      spotlight: 0,
+    },
+    pulse: false,
+    workTick: 0,
+  };
 
-function setImage(context, image) {
-  if (ws.readyState === WebSocket.OPEN) {
-    ws.send(
-      JSON.stringify({
-        event: 'setImage',
+  let quotaInFlight = false;
+  let sessionsInFlight = false;
+
+  function renderContext(context, entry) {
+    const now = nowFn();
+    const { action } = entry;
+
+    if (action === ACTIONS.QUOTA_SESSION || action === ACTIONS.QUOTA_WEEKLY) {
+      const isSession = action === ACTIONS.QUOTA_SESSION;
+      const win = isSession ? state.quota.session : state.quota.weekly;
+      const showReset = now < (isSession ? state.showResetUntil.session : state.showResetUntil.weekly);
+      const resetsIn = win?.resetsAt ? formatResetCountdown(win.resetsAt, now) : '';
+      return sendImage(
         context,
-        payload: { image, target: 0 },
-      })
-    );
-  }
-}
-
-function renderContext(context, entry) {
-  const { action } = entry;
-
-  if (action === 'com.orifer.t3streamdeck.limits') {
-    const windows = cache.limits?.accounts?.[0]?.limits?.windows || [];
-    if (!windows.length) {
-      return setImage(
-        context,
-        renderKey({ topLabel: 'QUOTA', mainText: cache.online ? '--' : 'OFF', subText: 'No data', accent: '#64748b' })
+        renderQuotaKey({
+          tag: isSession ? '5H' : '7D',
+          percent: win ? win.remainingPercent : null,
+          resetsIn,
+          showReset,
+          online: state.quota.online,
+          syncing: state.quota.syncing,
+        })
       );
     }
-    const idx = (entry.windowIndex || 0) % windows.length;
-    const w = windows[idx];
-    const rem = Math.round(w.remainingPercent ?? 100 - (w.usedPercent || 0));
-    const accent = rem > 50 ? '#22c55e' : rem > 20 ? '#f59e0b' : '#ef4444';
-    const shortLabel = w.label.replace('Claude and GPT ', '3P ').slice(0, 14);
-    return setImage(
-      context,
-      renderKey({
-        topLabel: shortLabel.toUpperCase(),
-        mainText: `${rem}%`,
-        subText: `${idx + 1}/${windows.length} left`,
-        accent,
-        progress: rem,
-      })
-    );
-  }
 
-  if (action === 'com.orifer.t3streamdeck.cost') {
-    const cost = cache.cost?.costUsd;
-    const savings = cache.cost?.cacheSavingsUsd;
-    if (typeof cost !== 'number') {
-      return setImage(
+    if (action === ACTIONS.ATTENTION) {
+      return sendImage(
         context,
-        renderKey({ topLabel: 'TODAY', mainText: '--', subText: 'No cost', accent: '#64748b' })
+        renderAttentionKey({
+          count: state.sessions.counts.attention,
+          hasFailed: state.sessions.hasFailed,
+          pulse: state.pulse,
+          online: state.sessions.online,
+        })
       );
     }
-    return setImage(
-      context,
-      renderKey({
-        topLabel: 'TODAY COST',
-        mainText: `$${cost.toFixed(2)}`,
-        subText: typeof savings === 'number' ? `Saved $${savings.toFixed(0)}` : 'API equiv',
-        accent: '#38bdf8',
-      })
-    );
-  }
 
-  if (action === 'com.orifer.t3streamdeck.thread') {
-    const threads = Array.isArray(cache.threads) ? cache.threads : [];
-    const idx = entry.threadIndex || 0;
-    const t = threads[idx];
-    if (!t) {
-      return setImage(
+    if (action === ACTIONS.WORKING) {
+      return sendImage(
         context,
-        renderKey({ topLabel: `THREAD ${idx + 1}`, mainText: 'IDLE', subText: 'No thread', accent: '#64748b' })
+        renderWorkingKey({
+          count: state.sessions.counts.working,
+          tick: state.workTick,
+          online: state.sessions.online,
+        })
       );
     }
-    const status = (t.status || t.state || 'ready').toLowerCase();
-    const accent = status.includes('work') || status.includes('run')
-      ? '#f59e0b'
-      : status.includes('err') || status.includes('fail')
-      ? '#ef4444'
-      : '#22c55e';
-    const title = (t.title || t.name || 'Thread').slice(0, 11);
-    return setImage(
-      context,
-      renderKey({
-        topLabel: title.toUpperCase(),
-        mainText: status.slice(0, 6).toUpperCase(),
-        subText: 'Press: Open',
-        accent,
-      })
-    );
-  }
 
-  if (action === 'com.orifer.t3streamdeck.refresh') {
-    const count = Array.isArray(cache.threads) ? cache.threads.length : 0;
-    return setImage(
-      context,
-      renderKey({
-        topLabel: 'T3 CODE',
-        mainText: cache.online ? 'ON' : 'OFF',
-        subText: cache.online ? `${count} threads` : 'Offline',
-        accent: cache.online ? '#22c55e' : '#ef4444',
-      })
-    );
-  }
-}
-
-function renderAll() {
-  for (const [context, entry] of contexts.entries()) {
-    renderContext(context, entry);
-  }
-}
-
-async function pollT3() {
-  try {
-    const [limitsRes, costRes, threadsRes] = await Promise.allSettled([
-      fetchLimits(),
-      fetchCost(),
-      fetchThreads(),
-    ]);
-
-    let anyOk = false;
-    if (limitsRes.status === 'fulfilled') {
-      cache.limits = limitsRes.value;
-      anyOk = true;
+    if (action === ACTIONS.IDLE) {
+      return sendImage(
+        context,
+        renderIdleKey({
+          count: state.sessions.counts.idle,
+          online: state.sessions.online,
+        })
+      );
     }
-    if (costRes.status === 'fulfilled') {
-      cache.cost = costRes.value;
-      anyOk = true;
-    }
-    if (threadsRes.status === 'fulfilled') {
-      const val = threadsRes.value;
-      cache.threads = Array.isArray(val) ? val : val?.threads || [];
-      anyOk = true;
-    }
-    cache.online = anyOk;
-  } catch (err) {
-    cache.online = false;
-    cache.lastError = err.message;
-  }
-  renderAll();
-}
 
-ws.on('open', () => {
-  ws.send(JSON.stringify({ event: registerEvent, uuid: pluginUUID }));
-  pollT3();
-  setInterval(pollT3, 30000);
-});
-
-ws.on('message', (raw) => {
-  let msg;
-  try {
-    msg = JSON.parse(raw.toString());
-  } catch {
-    return;
+    if (action === ACTIONS.SPOTLIGHT) {
+      const queue = state.sessions.priorityQueue;
+      const total = queue.length;
+      const idx = total > 0 ? state.cursors.spotlight % total : 0;
+      const thread = total > 0 ? queue[idx] : null;
+      return sendImage(
+        context,
+        renderSpotlightKey({
+          thread,
+          index: idx,
+          total,
+          online: state.sessions.online,
+        })
+      );
+    }
   }
 
-  const { event, action, context, payload } = msg;
+  function renderAll(filterActions = null) {
+    for (const [context, entry] of contexts.entries()) {
+      if (!filterActions || filterActions.has(entry.action)) {
+        renderContext(context, entry);
+      }
+    }
+  }
 
-  if (event === 'willAppear') {
-    const entry = {
-      action,
-      settings: payload?.settings || {},
-      windowIndex: payload?.settings?.windowIndex || 0,
-      threadIndex: payload?.settings?.threadIndex || 0,
-    };
-    contexts.set(context, entry);
-    renderContext(context, entry);
-  } else if (event === 'willDisappear') {
-    contexts.delete(context);
-  } else if (event === 'keyDown') {
-    const entry = contexts.get(context);
-    if (!entry) return;
+  async function pollQuota() {
+    if (quotaInFlight) return;
+    quotaInFlight = true;
+    try {
+      const res = await fetchQuotaFn();
+      state.quota = {
+        online: true,
+        session: res.session || null,
+        weekly: res.weekly || null,
+        syncing: false,
+      };
+    } catch {
+      state.quota.online = false;
+      state.quota.syncing = false;
+    } finally {
+      quotaInFlight = false;
+      renderAll(new Set([ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]));
+    }
+  }
 
-    if (action === 'com.orifer.t3streamdeck.limits') {
-      entry.windowIndex = (entry.windowIndex || 0) + 1;
+  async function pollSessions() {
+    if (sessionsInFlight) return;
+    sessionsInFlight = true;
+    try {
+      const res = await fetchSessionsFn();
+      state.sessions = {
+        online: true,
+        attention: res.attention || [],
+        working: res.working || [],
+        idle: res.idle || [],
+        priorityQueue: res.priorityQueue || [],
+        hasFailed: Boolean(res.hasFailed),
+        counts: res.counts || { attention: 0, failed: 0, waiting: 0, working: 0, idle: 0, total: 0 },
+      };
+      if (state.sessions.priorityQueue.length === 0) {
+        state.cursors.spotlight = 0;
+      } else {
+        state.cursors.spotlight = state.cursors.spotlight % state.sessions.priorityQueue.length;
+      }
+    } catch {
+      state.sessions.online = false;
+    } finally {
+      sessionsInFlight = false;
+      renderAll(new Set([ACTIONS.ATTENTION, ACTIONS.WORKING, ACTIONS.IDLE, ACTIONS.SPOTLIGHT]));
+    }
+  }
+
+  function tickAnimation() {
+    const needsPulse = state.sessions.online && state.sessions.counts.attention > 0;
+    const needsWorkDots = state.sessions.online && state.sessions.counts.working > 0;
+    if (!needsPulse && !needsWorkDots) return;
+
+    const changed = new Set();
+    if (needsPulse) {
+      state.pulse = !state.pulse;
+      changed.add(ACTIONS.ATTENTION);
+    }
+    if (needsWorkDots) {
+      state.workTick = (state.workTick + 1) % 3;
+      changed.add(ACTIONS.WORKING);
+    }
+    renderAll(changed);
+  }
+
+  function handleQuotaPress(kind) {
+    const now = nowFn();
+    state.quota.syncing = true;
+    state.showResetUntil[kind] = now + RESET_PEEK_MS;
+    renderAll(new Set([ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]));
+
+    setTimer(() => {
+      renderAll(new Set([ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]));
+    }, RESET_PEEK_MS + 50);
+
+    pollQuota();
+    pollSessions();
+  }
+
+  function openBucketThread(bucketKey) {
+    const list = state.sessions[bucketKey] || [];
+    if (list.length === 0) {
+      if (bucketKey === 'attention') {
+        pollSessions();
+        pollQuota();
+      } else {
+        openT3AppFn();
+      }
+      return;
+    }
+    const idx = state.cursors[bucketKey] % list.length;
+    const thread = list[idx];
+    state.cursors[bucketKey] = (idx + 1) % list.length;
+
+    const spotlightIdx = state.sessions.priorityQueue.findIndex((t) => t.threadId === thread.threadId);
+    if (spotlightIdx >= 0) {
+      state.cursors.spotlight = spotlightIdx;
+      renderAll(new Set([ACTIONS.SPOTLIGHT]));
+    }
+    openThreadFn(thread);
+  }
+
+  function handleMessage(msg) {
+    const { event, action, context, payload } = msg || {};
+
+    if (event === 'willAppear') {
+      const entry = { action, settings: payload?.settings || {} };
+      contexts.set(context, entry);
       renderContext(context, entry);
-    } else if (action === 'com.orifer.t3streamdeck.thread') {
-      openT3App();
-    } else {
-      pollT3();
+      return;
+    }
+
+    if (event === 'willDisappear') {
+      contexts.delete(context);
+      const pending = pressTimers.get(context);
+      if (pending) {
+        clearTimer(pending.timer);
+        pressTimers.delete(context);
+      }
+      return;
+    }
+
+    if (event === 'keyDown') {
+      const entry = contexts.get(context);
+      if (!entry) return;
+
+      if (action === ACTIONS.QUOTA_SESSION) {
+        handleQuotaPress('session');
+      } else if (action === ACTIONS.QUOTA_WEEKLY) {
+        handleQuotaPress('weekly');
+      } else if (action === ACTIONS.ATTENTION) {
+        openBucketThread('attention');
+      } else if (action === ACTIONS.WORKING) {
+        openBucketThread('working');
+      } else if (action === ACTIONS.IDLE) {
+        openBucketThread('idle');
+      } else if (action === ACTIONS.SPOTLIGHT) {
+        const pending = pressTimers.get(context);
+        if (pending) clearTimer(pending.timer);
+
+        const pressState = { handledLongPress: false, timer: null };
+        pressState.timer = setTimer(() => {
+          pressState.handledLongPress = true;
+          const total = state.sessions.priorityQueue.length;
+          if (total > 1) {
+            state.cursors.spotlight = (state.cursors.spotlight + 1) % total;
+            renderAll(new Set([ACTIONS.SPOTLIGHT]));
+          }
+        }, LONG_PRESS_MS);
+        pressTimers.set(context, pressState);
+      }
+      return;
+    }
+
+    if (event === 'keyUp' && action === ACTIONS.SPOTLIGHT) {
+      const pending = pressTimers.get(context);
+      if (!pending) return;
+      clearTimer(pending.timer);
+      pressTimers.delete(context);
+
+      if (!pending.handledLongPress) {
+        const queue = state.sessions.priorityQueue;
+        if (queue.length > 0) {
+          const thread = queue[state.cursors.spotlight % queue.length];
+          openThreadFn(thread);
+        } else {
+          openT3AppFn();
+        }
+      }
     }
   }
-});
+
+  return {
+    state,
+    contexts,
+    handleMessage,
+    pollQuota,
+    pollSessions,
+    tickAnimation,
+    renderAll,
+  };
+}
+
+function startPlugin() {
+  const { port, pluginUUID, registerEvent } = parseArgs(process.argv);
+  if (!port || !pluginUUID || !registerEvent) {
+    console.error('Missing Stream Deck launch arguments (-port, -pluginUUID, -registerEvent).');
+    process.exit(1);
+  }
+
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  const controller = createPluginController({
+    sendImage(context, image) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            event: 'setImage',
+            context,
+            payload: { image, target: 0 },
+          })
+        );
+      }
+    },
+  });
+
+  ws.on('open', () => {
+    ws.send(JSON.stringify({ event: registerEvent, uuid: pluginUUID }));
+    controller.pollQuota();
+    controller.pollSessions();
+    setInterval(() => controller.pollSessions(), SESSION_POLL_MS);
+    setInterval(() => controller.pollQuota(), QUOTA_POLL_MS);
+    setInterval(() => controller.tickAnimation(), ANIMATION_TICK_MS);
+  });
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    controller.handleMessage(msg);
+  });
+}
+
+if (require.main === module) {
+  startPlugin();
+}
+
+module.exports = {
+  ACTIONS,
+  createPluginController,
+  parseArgs,
+};
