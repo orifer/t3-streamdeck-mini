@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:smoke": "node test/smoke.js",
+    "preview": "node scripts/preview.js",
     "install-plugin": "powershell -ExecutionPolicy Bypass -File scripts/install.ps1"
   },
   "keywords": ["stream-deck", "elgato", "t3-code", "windows"],
