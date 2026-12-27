@@ -4,7 +4,7 @@
   "description": "Glanceable 6-key Windows Stream Deck plugin for T3 Code primary quotas and live session states",
   "main": "com.orifer.t3streamdeck.sdPlugin/plugin.js",
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/t3Client.test.js test/svgRenderer.test.js test/plugin.test.js",
     "test:smoke": "node test/smoke.js",
     "preview": "node scripts/preview.js",
     "pack": "node scripts/pack.js",
