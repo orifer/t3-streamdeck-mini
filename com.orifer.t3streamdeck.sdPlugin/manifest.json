@@ -2,12 +2,12 @@
   "SDKVersion": 2,
   "Author": "orifer",
   "Name": "T3 Code Deck",
-  "Description": "Monitor T3 Code usage limits, daily cost, and active threads on a 6-button Stream Deck (Windows).",
+  "Description": "Glanceable 6-key Stream Deck dashboard for T3 Code primary quotas and live session states (Windows).",
   "Icon": "imgs/plugin-icon",
   "CodePath": "plugin.js",
   "Category": "T3 Code",
   "CategoryIcon": "imgs/plugin-icon",
-  "Version": "1.0.0",
+  "Version": "2.0.0",
   "OS": [
     {
       "Platform": "windows",
@@ -24,53 +24,79 @@
   "Actions": [
     {
       "Icon": "imgs/plugin-icon",
-      "Name": "Quota / Limits",
+      "Name": "Session Quota (5H)",
       "States": [
         {
           "Image": "imgs/plugin-icon"
         }
       ],
-      "Tooltip": "Shows T3 Code subscription quota remaining % and resets",
-      "UUID": "com.orifer.t3streamdeck.limits",
+      "Tooltip": "Primary 5-hour session quota gauge. Tap to refresh & peek reset time.",
+      "UUID": "com.orifer.t3streamdeck.quota.session",
       "SupportedInMultiActions": false,
       "UserTitleEnabled": false
     },
     {
       "Icon": "imgs/plugin-icon",
-      "Name": "Daily Cost",
+      "Name": "Weekly Quota (7D)",
       "States": [
         {
           "Image": "imgs/plugin-icon"
         }
       ],
-      "Tooltip": "Shows today's API-equivalent cost and cache savings",
-      "UUID": "com.orifer.t3streamdeck.cost",
+      "Tooltip": "Primary weekly quota gauge. Tap to refresh & peek reset time.",
+      "UUID": "com.orifer.t3streamdeck.quota.weekly",
       "SupportedInMultiActions": false,
       "UserTitleEnabled": false
     },
     {
       "Icon": "imgs/plugin-icon",
-      "Name": "Thread Status",
+      "Name": "Needs Attention",
       "States": [
         {
           "Image": "imgs/plugin-icon"
         }
       ],
-      "Tooltip": "Shows an active T3 Code thread status; press to open T3 Code",
-      "UUID": "com.orifer.t3streamdeck.thread",
+      "Tooltip": "Sessions waiting for input or failed. Tap to jump to the next waiting thread.",
+      "UUID": "com.orifer.t3streamdeck.attention",
       "SupportedInMultiActions": false,
       "UserTitleEnabled": false
     },
     {
       "Icon": "imgs/plugin-icon",
-      "Name": "T3 Server & Refresh",
+      "Name": "Working Sessions",
       "States": [
         {
           "Image": "imgs/plugin-icon"
         }
       ],
-      "Tooltip": "Shows T3 Code status and forces a refresh on press",
-      "UUID": "com.orifer.t3streamdeck.refresh",
+      "Tooltip": "Active running T3 Code sessions. Tap to focus a working thread.",
+      "UUID": "com.orifer.t3streamdeck.working",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
+      "Name": "Idle Sessions",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Unsettled idle or completed sessions. Tap to focus the most recent thread.",
+      "UUID": "com.orifer.t3streamdeck.idle",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
+      "Name": "Thread Spotlight",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Highest-priority active thread. Tap to open; hold to cycle queue.",
+      "UUID": "com.orifer.t3streamdeck.spotlight",
       "SupportedInMultiActions": false,
       "UserTitleEnabled": false
     }
