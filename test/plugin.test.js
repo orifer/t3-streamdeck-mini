@@ -60,7 +60,7 @@ test('quota press triggers immediate refresh and temporary reset-countdown peek'
 
   ctrl.handleMessage({ event: 'willAppear', action: ACTIONS.QUOTA_SESSION, context: 'ctx-5h' });
   await ctrl.pollQuota();
-  assert.ok(rendered.get('ctx-5h').includes('88%'));
+  assert.ok(rendered.get('ctx-5h').includes('>88<'));
 
   ctrl.handleMessage({ event: 'keyDown', action: ACTIONS.QUOTA_SESSION, context: 'ctx-5h' });
   assert.ok(rendered.get('ctx-5h').includes('RESET'));
@@ -70,7 +70,7 @@ test('quota press triggers immediate refresh and temporary reset-countdown peek'
 
   now += 3500;
   timers[0]();
-  assert.ok(rendered.get('ctx-5h').includes('88%'));
+  assert.ok(rendered.get('ctx-5h').includes('>88<'));
 });
 
 test('attention tap cycles waiting threads and spotlight supports short tap (open) vs long press (cycle)', async () => {
