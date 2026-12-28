@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="676" height="150" viewBox="0 0 676 150">
+  <rect width="676" height="150" rx="18" fill="#0b1120" stroke="#1e293b" stroke-width="1.5"/>
+  <g transform="translate(16, 14) scale(0.68)">
+  <rect width="144" height="144" rx="18" fill="#090D16"/>
+  <path d="M 33.82 110.18 A 54 54 0 1 1 110.18 110.18" fill="none" stroke="#1E293B" stroke-width="13" stroke-linecap="round"/>
+  <path d="M 33.82 110.18 A 54 54 0 1 1 110.18 110.18" fill="none" stroke="#F59E0B" stroke-width="13" stroke-linecap="round" stroke-dasharray="106.9 400"/>
+  
+      <text x="72" y="54" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="800" letter-spacing="1.2" fill="#94A3B8">RESET</text>
+      <text x="72" y="88" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="900" fill="#38BDF8">1h14m</text>
+    
+  <text x="72" y="131" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="800" letter-spacing="1" fill="#94A3B8">5H</text>
+  
+</g>
+  <text x="65" y="134" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#94a3b8">RESET PEEK</text>
+  <g transform="translate(124, 14) scale(0.68)">
+  <rect width="144" height="144" rx="18" fill="#090D16"/>
+  <path d="M 33.82 110.18 A 54 54 0 1 1 110.18 110.18" fill="none" stroke="#1E293B" stroke-width="13" stroke-linecap="round"/>
+  <path d="M 33.82 110.18 A 54 54 0 1 1 110.18 110.18" fill="none" stroke="#EF4444" stroke-width="13" stroke-linecap="round" stroke-dasharray="40.7 400"/>
+  <text x="72" y="86" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="44" font-weight="900" fill="#F8FAFC">16%</text>
+  <text x="72" y="131" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="800" letter-spacing="1" fill="#94A3B8">7D</text>
+  
+</g>
+  <text x="173" y="134" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#94a3b8">LOW QUOTA</text>
+  <g transform="translate(232, 14) scale(0.68)">
+  <rect width="144" height="144" rx="18" fill="#090D16"/>
+  <rect x="3" y="3" width="138" height="138" rx="15" fill="none" stroke="#22C55E" stroke-opacity="0.25" stroke-width="3"/>
+  <circle cx="72" cy="64" r="30" fill="#22C55E" fill-opacity="0.14"/>
+  <path d="M 56 64 L 67 75 L 89 52" fill="none" stroke="#22C55E" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="72" y="124" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="800" letter-spacing="1" fill="#94A3B8">CLEAR</text>
+</g>
+  <text x="281" y="134" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#94a3b8">ALL CLEAR</text>
+  <g transform="translate(340, 14) scale(0.68)">
+  <rect width="144" height="144" rx="18" fill="#2E0B0B"/>
+  <rect x="4" y="4" width="136" height="136" rx="14" fill="none" stroke="#EF4444" stroke-opacity="1" stroke-width="7"/>
+  <circle cx="30" cy="30" r="14" fill="#EF4444"/>
+  <text x="30" y="37" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="900" fill="#090D16">!</text>
+  <text x="76" y="88" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="58" font-weight="900" fill="#F8FAFC">1</text>
+  <text x="72" y="125" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="900" letter-spacing="1.5" fill="#EF4444">ERROR</text>
+</g>
+  <text x="389" y="134" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#94a3b8">ERROR ALERT</text>
+  <g transform="translate(448, 14) scale(0.68)">
+  <rect width="144" height="144" rx="18" fill="#090D16"/>
+  <rect x="3" y="3" width="138" height="138" rx="15" fill="none" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="3"/>
+  <text x="72" y="28" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="800" letter-spacing="1.2" fill="#38BDF8">WORK</text>
+  <text x="72" y="88" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="58" font-weight="900" fill="#F8FAFC">3</text>
+  <circle cx="48" cy="118" r="4.5" fill="#1E3A5F"/><circle cx="72" cy="118" r="4.5" fill="#1E3A5F"/><circle cx="96" cy="118" r="6.5" fill="#38BDF8"/>
+  
+</g>
+  <text x="497" y="134" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#94a3b8">WORKING</text>
+  <g transform="translate(556, 14) scale(0.68)">
+  <rect width="144" height="144" rx="18" fill="#090D16"/>
+  <path d="M 33.82 110.18 A 54 54 0 1 1 110.18 110.18" fill="none" stroke="#1E293B" stroke-width="13" stroke-linecap="round"/>
+  
+  <text x="72" y="84" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="44" font-weight="900" fill="#475569">--</text>
+  <text x="72" y="131" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="800" letter-spacing="1" fill="#94A3B8">5H</text>
+  <circle cx="124" cy="20" r="6" fill="#EF4444"/>
+</g>
+  <text x="605" y="134" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="1" fill="#94a3b8">OFFLINE</text>
+</svg>
