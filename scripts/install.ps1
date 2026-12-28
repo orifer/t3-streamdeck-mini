@@ -54,10 +54,11 @@ foreach ($prop in $Pkg.dependencies.PSObject.Properties) {
 }
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
-if ($Projects.Count -gt 0) {
-  $Json = @{ projects = $Projects } | ConvertTo-Json -Depth 3
+$NormalizedProjects = @($Projects | ForEach-Object { $_ -split '[;,]' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($NormalizedProjects.Count -gt 0) {
+  $Json = @{ projects = $NormalizedProjects } | ConvertTo-Json -Depth 3
   [System.IO.File]::WriteAllText($ProjectsFile, $Json, $Utf8NoBom)
-  Write-Host "Wrote project list to: $ProjectsFile"
+  Write-Host "Wrote $($NormalizedProjects.Count) project(s) to: $ProjectsFile"
 } elseif ($null -ne $SavedProjectsJson) {
   [System.IO.File]::WriteAllText($ProjectsFile, $SavedProjectsJson.TrimStart([char]0xFEFF), $Utf8NoBom)
   Write-Host "Preserved existing projects.json"
