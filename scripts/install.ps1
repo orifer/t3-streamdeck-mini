@@ -31,11 +31,13 @@ if ($StreamDeckProc -and -not $NoRestart) {
   Start-Sleep -Seconds 2
 }
 
-if (Test-Path $DestDir) {
-  Remove-Item -Recurse -Force $DestDir
+if (-not (Test-Path $DestDir)) {
+  New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
 }
 
-Copy-Item -Recurse -Force $PluginSrc $DestDir
+Get-ChildItem -Path $PluginSrc | ForEach-Object {
+  Copy-Item -Path $_.FullName -Destination $DestDir -Recurse -Force
+}
 
 # Copy production runtime dependencies only
 $Pkg = Get-Content -Raw -Path (Join-Path $RepoRoot "package.json") | ConvertFrom-Json
@@ -51,11 +53,13 @@ foreach ($prop in $Pkg.dependencies.PSObject.Properties) {
   Copy-Item -Recurse -Force $DepSrc (Join-Path $DestNodeModules $DepName)
 }
 
+$Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 if ($Projects.Count -gt 0) {
-  @{ projects = $Projects } | ConvertTo-Json -Depth 3 | Set-Content -Path $ProjectsFile -Encoding UTF8
+  $Json = @{ projects = $Projects } | ConvertTo-Json -Depth 3
+  [System.IO.File]::WriteAllText($ProjectsFile, $Json, $Utf8NoBom)
   Write-Host "Wrote project list to: $ProjectsFile"
 } elseif ($null -ne $SavedProjectsJson) {
-  Set-Content -Path $ProjectsFile -Value $SavedProjectsJson -Encoding UTF8
+  [System.IO.File]::WriteAllText($ProjectsFile, $SavedProjectsJson.TrimStart([char]0xFEFF), $Utf8NoBom)
   Write-Host "Preserved existing projects.json"
 }
 
