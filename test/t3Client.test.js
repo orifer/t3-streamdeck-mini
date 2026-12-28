@@ -9,6 +9,7 @@ const {
   classifyThreads,
   formatResetCountdown,
   loadConfiguredProjects,
+  discoverT3Projects,
 } = require('../com.orifer.t3streamdeck.sdPlugin/lib/t3Client');
 
 test('parseQuotaLimits filters out 3P windows and extracts primary session & weekly', () => {
@@ -200,5 +201,47 @@ test('loadConfiguredProjects parses UTF-8 BOM projects.json written by Windows P
     assert.deepEqual(projects, ['C:\\ProjBOM']);
   } finally {
     fs.rmSync(tmpFile, { force: true });
+  }
+});
+
+test('discoverT3Projects returns empty array when state DB does not exist', async () => {
+  const missingDb = path.join(os.tmpdir(), `t3-sd-missing-${Date.now()}.sqlite`);
+  const projects = await discoverT3Projects({ stateDbPath: missingDb, ttlMs: 0 });
+  assert.deepEqual(projects, []);
+});
+
+test('discoverT3Projects reads active projects from projection_projects and skips deleted/archived', async (t) => {
+  let sqlite;
+  try {
+    sqlite = require('node:sqlite');
+  } catch {
+    t.skip('node:sqlite unavailable on this Node version');
+    return;
+  }
+
+  const tmpDb = path.join(os.tmpdir(), `t3-sd-state-${Date.now()}.sqlite`);
+  const db = new sqlite.DatabaseSync(tmpDb);
+  try {
+    db.exec(`
+      CREATE TABLE projection_projects (
+        project_id TEXT PRIMARY KEY,
+        workspace_root TEXT,
+        deleted_at TEXT,
+        archived_at TEXT
+      );
+      INSERT INTO projection_projects VALUES ('p1', 'C:\\ActiveProj', NULL, NULL);
+      INSERT INTO projection_projects VALUES ('p2', NULL, NULL, NULL);
+      INSERT INTO projection_projects VALUES ('p3', 'C:\\DeletedProj', '2026-01-01T00:00:00Z', NULL);
+      INSERT INTO projection_projects VALUES ('p4', 'C:\\ArchivedProj', NULL, '2026-01-01T00:00:00Z');
+    `);
+  } finally {
+    db.close();
+  }
+
+  try {
+    const projects = await discoverT3Projects({ stateDbPath: tmpDb, ttlMs: 0 });
+    assert.deepEqual(projects, ['C:\\ActiveProj', 'p2']);
+  } finally {
+    fs.rmSync(tmpDb, { force: true });
   }
 });

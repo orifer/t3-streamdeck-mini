@@ -5,9 +5,17 @@ const path = require('path');
 
 const T3_CMD = process.env.T3_CMD_PATH || (process.platform === 'win32' ? 't3.cmd' : 't3');
 const DEFAULT_PROJECTS_FILE = path.join(__dirname, '..', 'projects.json');
+const DEFAULT_STATE_DB = path.join(
+  process.env.T3CODE_HOME || path.join(os.homedir(), '.t3'),
+  'userdata',
+  'statev2.sqlite'
+);
+const PROJECT_DISCOVERY_TTL_MS = 15000;
 
 const WORKING_STATUSES = new Set(['running', 'starting', 'preparing', 'queued']);
 const THIRD_PARTY_RE = /(^3p[-_]|claude|gpt|\b3p\b)/i;
+
+let discoveryCache = { dbPath: null, expiresAt: 0, projects: [] };
 
 function spawnT3(args, opts, callback) {
   const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(T3_CMD);
@@ -249,6 +257,86 @@ function loadConfiguredProjects({
   return dedupeProjects(candidates);
 }
 
+const SQLITE_DISCOVERY_QUERY =
+  'SELECT project_id, workspace_root FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL';
+
+function extractProjectRefs(rows) {
+  if (!Array.isArray(rows)) return [];
+  const refs = [];
+  for (const row of rows) {
+    const root = typeof row?.workspace_root === 'string' ? row.workspace_root.trim() : '';
+    const id = typeof row?.project_id === 'string' ? row.project_id.trim() : '';
+    if (root) {
+      refs.push(root);
+    } else if (id) {
+      refs.push(id);
+    }
+  }
+  return dedupeProjects(refs);
+}
+
+function queryProjectsInProcess(dbPath) {
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return extractProjectRefs(db.prepare(SQLITE_DISCOVERY_QUERY).all());
+  } finally {
+    db.close();
+  }
+}
+
+function queryProjectsViaNodeCli(dbPath, timeoutMs = 5000) {
+  const script =
+    'const { DatabaseSync } = require("node:sqlite");' +
+    'const db = new DatabaseSync(process.argv[1], { readOnly: true });' +
+    'try {' +
+    `  const rows = db.prepare(${JSON.stringify(SQLITE_DISCOVERY_QUERY)}).all();` +
+    '  process.stdout.write(JSON.stringify(rows));' +
+    '} finally { db.close(); }';
+
+  return new Promise((resolve) => {
+    execFile(
+      'node',
+      ['--no-warnings', '-e', script, dbPath],
+      { timeout: timeoutMs, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout) return resolve([]);
+        try {
+          resolve(extractProjectRefs(JSON.parse(stdout)));
+        } catch {
+          resolve([]);
+        }
+      }
+    );
+  });
+}
+
+async function discoverT3Projects({
+  stateDbPath = DEFAULT_STATE_DB,
+  ttlMs = PROJECT_DISCOVERY_TTL_MS,
+  nowMs = Date.now(),
+} = {}) {
+  if (!stateDbPath || !fs.existsSync(stateDbPath)) return [];
+
+  if (discoveryCache.dbPath === stateDbPath && nowMs < discoveryCache.expiresAt) {
+    return discoveryCache.projects;
+  }
+
+  let discovered = [];
+  try {
+    discovered = queryProjectsInProcess(stateDbPath);
+  } catch {
+    discovered = await queryProjectsViaNodeCli(stateDbPath);
+  }
+
+  discoveryCache = {
+    dbPath: stateDbPath,
+    expiresAt: nowMs + Math.max(0, ttlMs),
+    projects: discovered,
+  };
+  return discovered;
+}
+
 async function fetchQuota() {
   const raw = await runT3(['usage', 'limits']);
   return parseQuotaLimits(raw);
@@ -264,11 +352,21 @@ async function fetchProjectThreads(projectRef) {
   }));
 }
 
-async function fetchSessions({ projects, configPath, includeDefaultScratch = true } = {}) {
-  const targets =
-    Array.isArray(projects) && projects.length > 0
-      ? dedupeProjects(projects)
-      : loadConfiguredProjects({ configPath, includeDefaultScratch });
+async function fetchSessions({
+  projects,
+  configPath,
+  includeDefaultScratch = true,
+  discoverProjects = true,
+  stateDbPath = DEFAULT_STATE_DB,
+} = {}) {
+  let targets;
+  if (Array.isArray(projects) && projects.length > 0) {
+    targets = dedupeProjects(projects);
+  } else {
+    const configured = loadConfiguredProjects({ configPath, includeDefaultScratch });
+    const discovered = discoverProjects ? await discoverT3Projects({ stateDbPath }) : [];
+    targets = dedupeProjects([...discovered, ...configured]);
+  }
 
   const queryTargets = targets.length > 0 ? targets : [null];
   const results = await Promise.allSettled(queryTargets.map((p) => fetchProjectThreads(p)));
@@ -323,6 +421,7 @@ module.exports = {
   openThread,
   openT3App,
   loadConfiguredProjects,
+  discoverT3Projects,
   // Pure helpers exported for unit testing & renderers
   parseQuotaLimits,
   classifyThreads,
