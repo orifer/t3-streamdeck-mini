@@ -187,3 +187,18 @@ test('loadConfiguredProjects merges config file, env var, and extra projects wit
     fs.rmSync(tmpFile, { force: true });
   }
 });
+
+test('loadConfiguredProjects parses UTF-8 BOM projects.json written by Windows PowerShell', () => {
+  const tmpFile = path.join(os.tmpdir(), `t3-sd-projects-bom-${Date.now()}.json`);
+  fs.writeFileSync(tmpFile, '\uFEFF' + JSON.stringify({ projects: ['C:\\ProjBOM'] }), 'utf8');
+
+  try {
+    const projects = loadConfiguredProjects({
+      configPath: tmpFile,
+      includeDefaultScratch: false,
+    });
+    assert.deepEqual(projects, ['C:\\ProjBOM']);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
+});

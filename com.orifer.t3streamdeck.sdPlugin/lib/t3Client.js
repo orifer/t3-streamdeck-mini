@@ -228,7 +228,8 @@ function loadConfiguredProjects({
 
   if (configPath && fs.existsSync(configPath)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      const raw = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
+      const parsed = JSON.parse(raw);
       const list = Array.isArray(parsed) ? parsed : parsed?.projects;
       if (Array.isArray(list)) {
         candidates.push(...list);
