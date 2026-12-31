@@ -32,7 +32,7 @@ test('renderQuotaKey renders an enlarged classic ring, bold number, reset peek, 
   const normal = decodeSvg(renderQuotaKey({ tag: '5H', percent: 88, resetsIn: '3h51m' }));
   assert.ok(normal.includes('>88<'));
   assert.ok(normal.includes('5H'));
-  assert.match(normal, / A 62 62 [^"]*" fill="none" stroke="[^"]*" stroke-width="7"/);
+  assert.match(normal, / A 62 62 [^"]*" fill="none" stroke="[^"]*" stroke-width="11"/);
   assert.match(normal, /font-size="54"[^>]*>88</);
   assert.ok(normal.includes(COLORS.emerald));
 

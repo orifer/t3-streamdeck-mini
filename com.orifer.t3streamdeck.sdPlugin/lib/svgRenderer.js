@@ -43,6 +43,7 @@ function offlineDot(online, x = 118, y = 26) {
 
 const QUOTA_LABEL_SIZE = 14;
 const QUOTA_PERIOD_SIZE = 18;
+const SINGLE_QUOTA_RING_WIDTH = 11;
 
 function renderQuotaLabel(text, { x = 72, y, anchor = 'middle', color = COLORS.textSecondary, maxWidth = 128 }) {
   const label = String(text || '');
@@ -91,10 +92,10 @@ function renderQuotaKey({
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
   <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>
-  <path d="${ARC_PATH}" fill="none" stroke="${COLORS.track}" stroke-width="7" stroke-linecap="round"/>
+  <path d="${ARC_PATH}" fill="none" stroke="${COLORS.track}" stroke-width="${SINGLE_QUOTA_RING_WIDTH}" stroke-linecap="round"/>
   ${
     hasValue
-      ? `<path d="${ARC_PATH}" fill="none" stroke="${accent}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${dashLen.toFixed(1)} 400"/>`
+      ? `<path d="${ARC_PATH}" fill="none" stroke="${accent}" stroke-width="${SINGLE_QUOTA_RING_WIDTH}" stroke-linecap="round" stroke-dasharray="${dashLen.toFixed(1)} 400"/>`
       : ''
   }
   ${centerMarkup}
@@ -117,13 +118,13 @@ function renderStackedQuotaRow({ period, text, value, available }, index, reset)
   <text x="128" y="${y}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="${reset ? Math.min(24, Math.floor(125 / text.length)) : 30}" font-weight="700" fill="${available ? reset ? COLORS.cyan : COLORS.textPrimary : COLORS.textMuted}">${escapeXml(text)}</text>`;
 }
 
-// Reserve the right edge for the percent sign, even when the value has three digits.
+// Keep three-digit values within their column and reserve a separate slot for units.
 function renderQuotaNumber({ value, text, available }, { x, y, fontSize, fullWidth, unitSize }) {
   const color = available ? COLORS.textPrimary : COLORS.textSecondary;
   const fit = value === 100 ? ` textLength="${fullWidth}" lengthAdjust="spacingAndGlyphs"` : '';
   return `
   <text x="${x}" y="${y}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="${fontSize}" font-weight="700" fill="${color}"${fit}>${available ? value : escapeXml(text)}</text>
-  ${available ? `<text x="${x + 3}" y="${y}" font-family="${FONT_FAMILY}" font-size="${unitSize}" font-weight="700" fill="${color}">%</text>` : ''}`;
+  ${available && unitSize ? `<text x="${x + 3}" y="${y}" font-family="${FONT_FAMILY}" font-size="${unitSize}" font-weight="700" fill="${color}">%</text>` : ''}`;
 }
 
 function renderLargeQuotaRow(row, index, reset) {
@@ -166,7 +167,7 @@ function renderConcentricQuotaRow(row, index) {
   return `
   ${renderQuotaArc(value, radius)}
   <text x="26" y="${y - 2}" font-family="${FONT_FAMILY}" font-size="${QUOTA_PERIOD_SIZE}" font-weight="700" fill="${labelColor}">${period}</text>
-  ${renderQuotaNumber(row, { x: 104, y, fontSize: value === 100 ? 30 : 35, fullWidth: 46, unitSize: 13 })}`;
+  ${renderQuotaNumber(row, { x: 114, y, fontSize: value === 100 ? 35 : 40, fullWidth: 56 })}`;
 }
 
 function renderDoubleQuotaKey({
@@ -231,7 +232,7 @@ function renderStyledQuotaKey({
   let indicator;
 
   if (rings) {
-    indicator = renderQuotaArc(value, 64, 11);
+    indicator = renderQuotaArc(value, 64, SINGLE_QUOTA_RING_WIDTH);
   } else if (bars) {
     indicator = `${SINGLE_QUOTA_PANEL}
   <rect x="19" y="96" width="106" height="12" rx="6" fill="${COLORS.track}"/>`;
@@ -246,7 +247,7 @@ function renderStyledQuotaKey({
   const fontSize = reset ? Math.min(34, Math.floor(166 / resetsIn.length)) : (value === 100 ? 48 : 58);
   const number = value === null ? '--' : reset
     ? escapeXml(resetsIn)
-    : `${value}<tspan font-size="24">%</tspan>`;
+    : rings ? String(value) : `${value}<tspan font-size="24">%</tspan>`;
   const countY = bars ? 82 : 90;
   const caption = renderQuotaLabel(tag, {
     y: 134,

@@ -283,14 +283,15 @@ test('double gauge layout and pair settings render end to end and preserve the s
   await ctrl.pollQuota();
   now += 3500;
   timers.at(-1)();
-  assert.match(rendered.get('key'), />82<.*>%<.*>24<.*>%</s);
+  assert.match(rendered.get('key'), />82<.*>24</s);
+  assert.doesNotMatch(rendered.get('key'), />%</);
 
   select('pairSelect', 'third-party');
-  assert.match(rendered.get('key'), /textLength="46"[^>]*>100<.*>%<.*>0<.*>%<.*>3P</s);
+  assert.match(rendered.get('key'), /textLength="56"[^>]*>100<.*>0<.*>3P</s);
   assert.match(rendered.get('key'), /fill="#EF4444">7D</);
   windows.pop();
   await ctrl.pollQuota();
-  assert.match(rendered.get('key'), />100<.*>%<.*>--<.*>3P</s);
+  assert.match(rendered.get('key'), />100<.*>--<.*>3P</s);
 
   select('layoutSelect', 'single');
   assert.equal(elements.get('windowSelect').value, 'gemini-weekly');
@@ -299,7 +300,8 @@ test('double gauge layout and pair settings render end to end and preserve the s
   select('layoutSelect', 'rings');
   assert.equal(elements.get('windowRow').hidden, false);
   assert.match(elements.get('pairHelp').textContent, /no 5H and 7D pair/);
-  assert.match(rendered.get('key'), / A 64 64 .*stroke-width="11".*CDX MO<.*>50<tspan[^>]*>%</s);
+  assert.match(rendered.get('key'), / A 64 64 .*stroke-width="11".*CDX MO<.*>50</s);
+  assert.doesNotMatch(rendered.get('key'), />%</);
   assert.doesNotMatch(rendered.get('key'), / A 56 56 /);
   select('layoutSelect', 'bars');
   assert.match(rendered.get('key'), /width="134" height="108".*x="19" y="96" width="106" height="12".*width="53\.00".*>50<tspan[^>]*>%</s);

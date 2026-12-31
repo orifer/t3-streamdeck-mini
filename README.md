@@ -48,7 +48,7 @@ Set up your six keys with any combination of quota gauges, quota pace, and live 
 ### Quota Gauge
 
 1. Drag **Quota Gauge** onto a key from the **T3 Code** category and select an **Account**.
-2. Choose **Classic gauge**, **Large numbers**, **Stacked bars**, or **Concentric rings**. Classic gauge always shows a single limit. The other layouts can show a 5H and 7D pair when the account reports both. With a pair, Large numbers gives each percentage its own row, and Concentric rings puts 5H on the outside and 7D on the inside. Colors show quota health in every layout. Tap the key to see reset times.
+2. Choose **Classic gauge**, **Large numbers**, **Stacked bars**, or **Concentric rings**. Classic gauge always shows a single limit. The other layouts can show a 5H and 7D pair when the account reports both. With a pair, Large numbers gives each percentage its own row, and Concentric rings puts 5H on the outside and 7D on the inside. Colors show quota health in every layout. Ring layouts show the remaining percentage as a number without the percent sign. Tap the key to see reset times.
 3. Enter an optional label, or leave it blank for the automatic account and limit label.
 
 Double gauges use the 5H and 7D limits reported for the same account and quota group. This works with direct Claude accounts when T3 reports both limits. Antigravity's primary and Claude & GPT limits appear as separate pairs. Accounts with only a monthly limit display that limit in the selected layout. Existing Session Quota and Weekly Quota keys keep working and can be configured in place.
