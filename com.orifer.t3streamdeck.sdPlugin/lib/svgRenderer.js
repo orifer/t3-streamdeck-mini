@@ -154,6 +154,49 @@ function renderDoubleQuotaKey({
 </svg>`);
 }
 
+const PACE_STATUS = {
+  'on-track': ['ON TRACK', COLORS.emerald],
+  fast: ['FAST', COLORS.amber],
+  exhausted: ['EXHAUSTED', COLORS.red],
+  learning: ['COLLECTING', COLORS.textSecondary],
+  stale: ['STALE DATA', COLORS.textSecondary],
+  'no-reset': ['NO RESET TIME', COLORS.textSecondary],
+  unavailable: ['NO QUOTA DATA', COLORS.textSecondary],
+};
+
+function renderQuotaPaceKey({
+  tag = 'QUO',
+  rate = null,
+  status = 'unavailable',
+  emptyIn = '',
+  resetsIn = '',
+  showReset = false,
+  online = true,
+} = {}) {
+  const [label, color] = online ? PACE_STATUS[status] : ['OFFLINE', COLORS.red];
+  const value = !online || rate === null ? '--' : rate > 0 && rate < 0.1
+    ? '&lt;0.1'
+    : rate.toFixed(rate < 10 ? 1 : 0);
+  const titleSize = tag.length > 12 ? 9 : tag.length > 8 ? 11 : 14;
+  const details = showReset && online && (emptyIn || resetsIn);
+  const content = details
+    ? [['EMPTY IN', emptyIn], ['RESET IN', resetsIn]].map(([label, time], i) => {
+        const y = 63 + i * 36;
+        return `<text x="16" y="${y}" font-family="${FONT_FAMILY}" font-size="12" font-weight="700" fill="${COLORS.textSecondary}">${label}</text>
+  <text x="128" y="${y}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="${(time || '').length > 5 ? 13 : 20}" font-weight="700" fill="${COLORS.cyan}">${escapeXml(time || '--')}</text>`;
+      }).join('')
+    : `<text x="72" y="77" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="${value.length > 4 ? 29 : 38}" font-weight="700" fill="${COLORS.textPrimary}">${value}</text>
+  <text x="72" y="99" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="14" font-weight="700" fill="${COLORS.textSecondary}">QUOTA %/H</text>`;
+
+  return toDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>
+  <text x="16" y="25" font-family="${FONT_FAMILY}" font-size="${titleSize}" font-weight="700" fill="${COLORS.textSecondary}">${escapeXml(tag)}</text>
+  ${content}
+  <text x="72" y="126" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="14" font-weight="700" fill="${color}">${label}</text>
+  ${offlineDot(online)}
+</svg>`);
+}
+
 function renderAttentionKey({ count = 0, hasFailed = false, pulse = false, online = true } = {}) {
   if (!online) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
@@ -338,6 +381,7 @@ module.exports = {
   wrapTitle,
   renderQuotaKey,
   renderDoubleQuotaKey,
+  renderQuotaPaceKey,
   renderAttentionKey,
   renderWorkingKey,
   renderIdleKey,

@@ -48,6 +48,10 @@ When you run multiple AI coding threads in parallel, the two things that break y
 | **Bottom-Middle** | **Thread Spotlight** | `com.orifer.t3streamdeck.spotlight` | Highest-priority thread (`failed` → `waiting` → `working` → `idle`) + queue dots | **Open displayed thread** in T3 Code | **Cycle** to next thread (~450ms) |
 | **Bottom-Right** | **Idle Sessions** | `com.orifer.t3streamdeck.idle` | Unsettled idle / completed threads ready for your next prompt | Jump to most recently finished thread | — |
 
+### Quota Pace
+
+Drag **Quota Pace** onto a key and select an account and limit. The key estimates the percentage of quota used per hour from fresh quota readings over the last 30 minutes. It collects at least five minutes of readings before showing a rate. **FAST** means the current pace would use up the quota before the reported reset. Tap to peek at the estimated time to empty and the reset time.
+
 ### Visual Language
 
 | Signal | Color | Meaning |

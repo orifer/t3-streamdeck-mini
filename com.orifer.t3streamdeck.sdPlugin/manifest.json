@@ -38,6 +38,20 @@
     },
     {
       "Icon": "imgs/plugin-icon",
+      "Name": "Quota Pace",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Recent quota use per hour. Tap for estimated time to empty and reset.",
+      "UUID": "com.orifer.t3streamdeck.quota.pace",
+      "PropertyInspectorPath": "pi/quota.html",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
       "Name": "Antigravity Session (5H)",
       "States": [
         {

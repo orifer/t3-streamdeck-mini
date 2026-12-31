@@ -15,6 +15,7 @@ test('manifest.json defines the configurable Quota Gauge, legacy hidden quota ke
   assert.equal(manifest.Version, '2.0.0');
   assert.deepEqual(uuids, [
     ACTIONS.QUOTA_GAUGE,
+    ACTIONS.QUOTA_PACE,
     ACTIONS.QUOTA_SESSION,
     ACTIONS.QUOTA_WEEKLY,
     ACTIONS.ATTENTION,
@@ -287,6 +288,81 @@ test('double gauge layout and pair settings render end to end and preserve the s
   assert.equal(elements.get('windowRow').hidden, false);
   assert.match(elements.get('pairHelp').textContent, /no 5H and 7D pair/);
   assert.match(rendered.get('key'), />50<.*>CDX MO</s);
+});
+
+test('Quota Pace uses fresh samples for the selected Claude quota and peeks at its forecast', async () => {
+  let now = Date.parse('2026-12-27T22:00:00Z');
+  let checkedAt = now;
+  let usedPercent = 40;
+  let resetsAt = '2026-12-28T02:00:00Z';
+  let key;
+  let options;
+  const ctrl = createPluginController({
+    sendImage: (_context, img) => { key = decodeURIComponent(img); },
+    sendToPI: (_action, _context, payload) => { options = payload; },
+    fetchQuotaFn: async () => parseQuotaLimits({
+      cached: true,
+      accounts: [{
+        id: 'personal-claude',
+        driver: 'claudeCode',
+        limits: {
+          checkedAt: new Date(checkedAt).toISOString(),
+          windows: [
+            { id: 'short', kind: 'session', label: 'Claude Session', usedPercent, resetsAt },
+            { id: 'week', kind: 'weekly', label: 'Weekly', usedPercent: 70 },
+          ],
+        },
+      }],
+    }),
+    fetchSessionsFn: async () => ({}),
+    nowFn: () => now,
+    setTimer: () => {},
+  });
+  const action = ACTIONS.QUOTA_PACE;
+  ctrl.handleMessage({
+    event: 'willAppear', action, context: 'key',
+    payload: { settings: { accountId: 'personal-claude', windowId: 'short' } },
+  });
+  await ctrl.pollQuota();
+  assert.match(key, />CLD 5H<.*>COLLECTING</s);
+  ctrl.handleMessage({ event: 'sendToPlugin', action, context: 'pi', payload: { type: 'getQuotaOptions' } });
+  assert.equal(options.supportsDouble, false);
+
+  now += 10 * 60_000;
+  await ctrl.pollQuota();
+  assert.match(key, />COLLECTING</);
+
+  checkedAt = now;
+  usedPercent = 45;
+  await ctrl.pollQuota();
+  assert.match(key, />30<.*>FAST</s);
+  ctrl.handleMessage({ event: 'keyDown', action, context: 'key' });
+  assert.match(key, />EMPTY IN<.*>1h50m<.*>RESET IN<.*>3h50m</s);
+  await ctrl.pollQuota();
+
+  checkedAt = now += 10 * 60_000;
+  usedPercent = 10;
+  resetsAt = '2026-12-28T03:00:00Z';
+  await ctrl.pollQuota();
+  assert.match(key, />COLLECTING</);
+
+  checkedAt = now += 10 * 60_000;
+  usedPercent = 11;
+  await ctrl.pollQuota();
+  assert.match(key, />6\.0<.*>ON TRACK</s);
+
+  resetsAt = null;
+  checkedAt = now += 10 * 60_000;
+  await ctrl.pollQuota();
+  assert.match(key, />COLLECTING</);
+  checkedAt = now += 10 * 60_000;
+  usedPercent = 12;
+  await ctrl.pollQuota();
+  assert.match(key, />6\.0<.*>NO RESET TIME</s);
+
+  now += 15 * 60_000;
+  await ctrl.pollQuota();
+  assert.match(key, />STALE DATA</);
 });
 
 test('attention tap cycles waiting threads and spotlight supports short tap (open) vs long press (cycle)', async () => {

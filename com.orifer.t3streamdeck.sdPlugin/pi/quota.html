@@ -82,7 +82,7 @@
     <select id="accountSelect"></select>
   </div>
 
-  <div class="row">
+  <div class="row" id="layoutRow" hidden>
     <label for="layoutSelect">Layout</label>
     <select id="layoutSelect">
       <option value="single">Single gauge</option>
@@ -117,10 +117,12 @@
     let piUUID = '';
     let actionUUID = '';
     let accounts = [];
+    let supportsDouble = false;
     let settings = {};
     let defaults = { accountId: '', driver: '', windowId: '', windowKind: '', tag: '' };
 
     const accountSelect = document.getElementById('accountSelect');
+    const layoutRow = document.getElementById('layoutRow');
     const layoutSelect = document.getElementById('layoutSelect');
     const windowRow = document.getElementById('windowRow');
     const windowSelect = document.getElementById('windowSelect');
@@ -196,7 +198,7 @@
         const d = String((acc && acc.driver) || '').toLowerCase();
         if (d === 'antigravity') prefix = 'AG';
         else if (d === 'codex') prefix = 'CDX';
-        else if (d === 'claude') prefix = 'CLD';
+        else if (/^claude(?:-?code)?$/.test(d)) prefix = 'CLD';
         else if (d === 'gemini') prefix = 'GEM';
         else if (d) prefix = d.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase();
       }
@@ -276,7 +278,7 @@
     }
 
     function currentLayout() {
-      return settings.layout === 'bars' || settings.layout === 'rings' ? settings.layout : 'single';
+      return supportsDouble && (settings.layout === 'bars' || settings.layout === 'rings') ? settings.layout : 'single';
     }
 
     function preferredPair(acc, win) {
@@ -289,6 +291,7 @@
       const savedGroup = settings.doubleGroup || '';
       const pairs = acc?.quotaPairs || [];
       const showPair = layout !== 'single' && Boolean(savedGroup || pairs.length);
+      layoutRow.hidden = !supportsDouble;
       layoutSelect.value = layout;
       pairRow.hidden = !showPair;
       windowRow.hidden = showPair;
@@ -480,6 +483,7 @@
 
         if (msg.event === 'sendToPropertyInspector' && msg.payload && msg.payload.type === 'quotaOptions') {
           accounts = Array.isArray(msg.payload.accounts) ? msg.payload.accounts : [];
+          supportsDouble = msg.payload.supportsDouble !== false;
           if (msg.payload.defaults) defaults = msg.payload.defaults;
           renderForm();
           if (!msg.payload.online) {

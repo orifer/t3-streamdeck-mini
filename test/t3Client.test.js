@@ -7,6 +7,7 @@ const path = require('path');
 const {
   parseQuotaLimits,
   getQuotaPairs,
+  resolveQuotaPair,
   classifyThreads,
   formatResetCountdown,
   loadConfiguredProjects,
@@ -107,6 +108,20 @@ test('double quota pairs stay within their group and require an unambiguous 5H a
 
   accounts[1].windows.push({ ...primary.session, id: 'another-5h' });
   assert.equal(getQuotaPairs(accounts[1])[0].session, null);
+});
+
+test('a direct Claude account keeps a Claude-labeled session in its own primary pair', () => {
+  const { accounts: [account] } = parseQuotaLimits({ accounts: [
+    { id: 'personal-claude', driver: 'claudeCode', limits: { windows: [
+      { id: 'claude-session', kind: 'session', label: 'Claude Session', remainingPercent: 70 },
+      { id: 'week', kind: 'weekly', label: 'Weekly', remainingPercent: 30 },
+    ] } },
+  ] });
+  const pair = resolveQuotaPair(account, account.windows[0], {});
+  assert.equal(pair.id, 'primary');
+  assert.equal(pair.session.id, 'claude-session');
+  assert.equal(pair.weekly.id, 'week');
+  assert.equal(pair.tag, 'CLD');
 });
 
 test('formatResetCountdown formats minutes, hours, days, and expired states', () => {

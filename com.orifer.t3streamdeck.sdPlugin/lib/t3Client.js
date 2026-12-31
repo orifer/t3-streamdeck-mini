@@ -13,7 +13,8 @@ const DEFAULT_STATE_DB = path.join(
 const PROJECT_DISCOVERY_TTL_MS = 15000;
 
 const WORKING_STATUSES = new Set(['running', 'starting', 'preparing', 'queued']);
-const THIRD_PARTY_RE = /(^3p[-_]|claude|gpt|\b3p\b)/i;
+const THIRD_PARTY_RE = /\b3p\b|^3p_/i;
+const ANTIGRAVITY_THIRD_PARTY_RE = /claude|gpt/i;
 
 let discoveryCache = { dbPath: null, expiresAt: 0, projects: [] };
 
@@ -41,13 +42,15 @@ function runT3(args, { timeoutMs = 8000, cwd } = {}) {
   });
 }
 
-function isThirdPartyWindow(win) {
+function isThirdPartyWindow(win, driver) {
   const id = String(win?.id || '');
   const label = String(win?.label || '');
-  return THIRD_PARTY_RE.test(id) || THIRD_PARTY_RE.test(label);
+  const name = `${id} ${label}`;
+  return THIRD_PARTY_RE.test(name) ||
+    ((!driver || driver === 'antigravity') && ANTIGRAVITY_THIRD_PARTY_RE.test(name));
 }
 
-function normalizeQuotaWindow(win) {
+function normalizeQuotaWindow(win, driver) {
   if (!win) return null;
   const rawRemaining =
     typeof win.remainingPercent === 'number'
@@ -66,14 +69,14 @@ function normalizeQuotaWindow(win) {
     usedPercent: typeof win.usedPercent === 'number' ? win.usedPercent : null,
     resetsAt: win.resetsAt || null,
     windowDurationMins: typeof win.windowDurationMins === 'number' ? win.windowDurationMins : null,
-    isThirdParty: isThirdPartyWindow(win),
+    isThirdParty: isThirdPartyWindow(win, driver),
   };
 }
 
 function normalizeQuotaAccount(acc) {
   if (!acc || typeof acc !== 'object') return null;
   const rawWindows = Array.isArray(acc?.limits?.windows) ? acc.limits.windows : [];
-  const windows = rawWindows.map(normalizeQuotaWindow).filter(Boolean);
+  const windows = rawWindows.map((win) => normalizeQuotaWindow(win, acc.driver)).filter(Boolean);
   return {
     id: acc.id || acc.driver || acc.displayName || 'unknown',
     driver: acc.driver || null,
@@ -107,11 +110,11 @@ function formatWindowShortTag(win, fallbackKind = null) {
 }
 
 function formatProviderShortPrefix(account, win, fallbackDriver = null) {
-  if (win?.isThirdParty || (win && isThirdPartyWindow(win))) return '3P';
+  if (win?.isThirdParty ?? (win && isThirdPartyWindow(win, account?.driver || fallbackDriver))) return '3P';
   const driver = String(account?.driver || fallbackDriver || '').toLowerCase();
   if (driver === 'antigravity') return 'AG';
   if (driver === 'codex') return 'CDX';
-  if (driver === 'claude') return 'CLD';
+  if (/^claude(?:-?code)?$/.test(driver)) return 'CLD';
   if (driver === 'gemini') return 'GEM';
   if (driver) return driver.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase();
   const name = String(account?.displayName || '').replace(/[^a-z0-9]/gi, '');
@@ -299,8 +302,8 @@ function parseQuotaLimits(raw) {
 
 function formatResetCountdown(resetsAt, nowMs = Date.now()) {
   if (!resetsAt) return '';
-  const targetMs = Date.parse(resetsAt);
-  if (Number.isNaN(targetMs)) return '';
+  const targetMs = typeof resetsAt === 'number' ? resetsAt : Date.parse(resetsAt);
+  if (!Number.isFinite(targetMs)) return '';
 
   const diffMs = targetMs - nowMs;
   if (diffMs <= 0) return 'NOW';

@@ -1,4 +1,5 @@
 const WebSocket = require('ws');
+const { recordQuotaSamples, readQuotaPace } = require('./lib/quotaPace');
 const {
   fetchQuota,
   fetchSessions,
@@ -12,6 +13,7 @@ const {
 const {
   renderQuotaKey,
   renderDoubleQuotaKey,
+  renderQuotaPaceKey,
   renderAttentionKey,
   renderWorkingKey,
   renderIdleKey,
@@ -20,6 +22,7 @@ const {
 
 const ACTIONS = {
   QUOTA_GAUGE: 'com.orifer.t3streamdeck.quota.gauge',
+  QUOTA_PACE: 'com.orifer.t3streamdeck.quota.pace',
   QUOTA_SESSION: 'com.orifer.t3streamdeck.quota.session',
   QUOTA_WEEKLY: 'com.orifer.t3streamdeck.quota.weekly',
   ATTENTION: 'com.orifer.t3streamdeck.attention',
@@ -30,6 +33,7 @@ const ACTIONS = {
 
 const QUOTA_DEFAULTS = {
   [ACTIONS.QUOTA_GAUGE]: { accountId: '', driver: '', windowId: '', windowKind: '', tag: '' },
+  [ACTIONS.QUOTA_PACE]: { accountId: '', driver: '', windowId: '', windowKind: '', tag: '' },
   [ACTIONS.QUOTA_SESSION]: { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'session', tag: '' },
   [ACTIONS.QUOTA_WEEKLY]: { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'weekly', tag: '' },
 };
@@ -127,6 +131,7 @@ function createPluginController({
   };
 
   let quotaInFlight = null;
+  let quotaSamples = new Map();
   let sessionsInFlight = false;
 
   function renderContext(context, entry) {
@@ -138,6 +143,18 @@ function createPluginController({
       const { account, window: win, tag } = resolveQuotaSelection(state.quota, effective);
       const showReset = now < (state.showResetUntil[context] || 0);
       const { online, syncing } = state.quota;
+      if (action === ACTIONS.QUOTA_PACE) {
+        const pace = readQuotaPace(quotaSamples, account, win, now);
+        const estimate = !pace.resetAt || pace.emptyAt <= pace.resetAt ? pace.emptyAt : null;
+        return sendImage(context, renderQuotaPaceKey({
+          tag,
+          ...pace,
+          emptyIn: estimate > now + 30 * 24 * 60 * 60 * 1000 ? '>30d' : formatResetCountdown(estimate, now),
+          resetsIn: formatResetCountdown(pace.resetAt, now),
+          showReset,
+          online,
+        }));
+      }
       const pair = effective.layout === 'single' ? null : resolveQuotaPair(account, win, effective);
       if (pair) {
         return sendImage(context, renderDoubleQuotaKey({
@@ -234,6 +251,7 @@ function createPluginController({
     const selection = resolveQuotaSelection(state.quota, defaults);
     sendToPI(action, context, {
       type: 'quotaOptions',
+      supportsDouble: action !== ACTIONS.QUOTA_PACE,
       online: state.quota.online,
       readAt: state.quota.readAt,
       accounts: state.quota.accounts.map((account) => ({
@@ -267,6 +285,7 @@ function createPluginController({
   async function refreshQuota() {
     try {
       const res = await fetchQuotaFn();
+      quotaSamples = recordQuotaSamples(quotaSamples, res);
       state.quota = {
         online: true,
         readAt: res.readAt || null,
