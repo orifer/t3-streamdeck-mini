@@ -6,6 +6,8 @@ const path = require('path');
 
 const {
   parseQuotaLimits,
+  getQuotaPairs,
+  resolveQuotaPair,
   classifyThreads,
   formatResetCountdown,
   loadConfiguredProjects,
@@ -85,6 +87,41 @@ test('parseQuotaLimits handles empty accounts and derives remainingPercent from 
   });
   assert.equal(derived.session.remainingPercent, 65);
   assert.equal(derived.weekly, null);
+});
+
+test('double quota pairs stay within their group and require an unambiguous 5H and 7D window', () => {
+  const { accounts } = parseQuotaLimits({ accounts: [
+    { driver: 'antigravity', limits: { windows: [
+      { id: 'gemini-5h', kind: 'session', remainingPercent: 70 },
+      { id: '3p-weekly', kind: 'weekly', remainingPercent: 30 },
+    ] } },
+    { driver: 'codex', limits: { windows: [
+      { id: 'shorter', kind: 'session', windowDurationMins: 240, remainingPercent: 20 },
+      { id: 'session', kind: 'session', windowDurationMins: 300, remainingPercent: 40 },
+      { id: 'week', kind: 'weekly', windowDurationMins: 10080, remainingPercent: 60 },
+    ] } },
+  ] });
+  assert.equal(getQuotaPairs(accounts[0]).some(({ session, weekly }) => session && weekly), false);
+  const [primary] = getQuotaPairs(accounts[1]);
+  assert.equal(primary.session.id, 'session');
+  assert.equal(primary.weekly.id, 'week');
+
+  accounts[1].windows.push({ ...primary.session, id: 'another-5h' });
+  assert.equal(getQuotaPairs(accounts[1])[0].session, null);
+});
+
+test('a direct Claude account keeps a Claude-labeled session in its own primary pair', () => {
+  const { accounts: [account] } = parseQuotaLimits({ accounts: [
+    { id: 'personal-claude', driver: 'claudeCode', limits: { windows: [
+      { id: 'claude-session', kind: 'session', label: 'Claude Session', remainingPercent: 70 },
+      { id: 'week', kind: 'weekly', label: 'Weekly', remainingPercent: 30 },
+    ] } },
+  ] });
+  const pair = resolveQuotaPair(account, account.windows[0], {});
+  assert.equal(pair.id, 'primary');
+  assert.equal(pair.session.id, 'claude-session');
+  assert.equal(pair.weekly.id, 'week');
+  assert.equal(pair.tag, 'CLD');
 });
 
 test('formatResetCountdown formats minutes, hours, days, and expired states', () => {

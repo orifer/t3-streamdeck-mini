@@ -36,9 +36,9 @@ function quotaColor(percent) {
   return COLORS.red;
 }
 
-function offlineDot(online) {
+function offlineDot(online, x = 118, y = 26) {
   if (online) return '';
-  return `<circle cx="118" cy="26" r="5" fill="${COLORS.red}"/>`;
+  return `<circle cx="${x}" cy="${y}" r="5" fill="${COLORS.red}"/>`;
 }
 
 // 270-degree circular arc centered at (72, 72), radius 54, starting at 135deg (bottom-left) clockwise to 45deg (bottom-right)
@@ -74,6 +74,12 @@ function renderQuotaKey({
     centerMarkup = `<text x="72" y="88" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="${numSize}" font-weight="700" fill="${COLORS.textPrimary}">${clamped}</text>`;
   }
 
+  const tagText = String(tag || '');
+  const tagSize =
+    tagText.length > 12 ? 9 : tagText.length > 9 ? 10 : tagText.length > 6 ? 11 : tagText.length > 3 ? 12 : 14;
+  const tagSpacing =
+    tagText.length > 12 ? 0.4 : tagText.length > 9 ? 0.6 : tagText.length > 6 ? 0.8 : tagText.length > 3 ? 1.2 : 2;
+
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
   <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>
   <path d="${ARC_PATH}" fill="none" stroke="${COLORS.track}" stroke-width="7" stroke-linecap="round"/>
@@ -83,11 +89,112 @@ function renderQuotaKey({
       : ''
   }
   ${centerMarkup}
-  <text x="72" y="128" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="14" font-weight="700" letter-spacing="2" fill="${syncing || isResetMode ? COLORS.cyan : COLORS.textMuted}">${escapeXml(tag)}</text>
+  <text x="72" y="128" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="${tagSize}" font-weight="700" letter-spacing="${tagSpacing}" fill="${syncing || isResetMode ? COLORS.cyan : COLORS.textMuted}">${escapeXml(tagText)}</text>
   ${offlineDot(online)}
 </svg>`;
 
   return toDataUri(svg);
+}
+
+function renderDoubleQuotaKey({
+  tag = 'QUO',
+  layout = 'bars',
+  session = {},
+  weekly = {},
+  showReset = false,
+  online = true,
+  syncing = false,
+} = {}) {
+  const rings = layout === 'rings';
+  const reset = online && showReset && Boolean(session.resetsIn || weekly.resetsIn);
+  const title = reset ? 'RESET' : tag;
+  const titleSize = title.length > 12 ? 9 : title.length > 8 ? 11 : 14;
+  const windows = [
+    { ...session, period: '5H', radius: 60 },
+    { ...weekly, period: '7D', radius: 49 },
+  ];
+  const gauges = windows.map(({ period, percent, resetsIn, radius }, index) => {
+    const value = online && Number.isFinite(percent)
+      ? Math.max(0, Math.min(100, Math.round(percent)))
+      : null;
+    const available = reset ? Boolean(resetsIn) : value !== null;
+    const text = available ? reset ? resetsIn : `${value}%` : '--';
+    const color = quotaColor(value);
+    const y = rings ? 63 + 24 * index : 57 + 50 * index;
+    const valueSize = rings ? (reset ? 17 : 19) : (reset ? 24 : 30);
+    let track;
+
+    if (rings) {
+      const offset = radius * Math.SQRT1_2;
+      const arc = `M ${(72 - offset).toFixed(2)} ${(70 + offset).toFixed(2)} A ${radius} ${radius} 0 1 1 ${(72 + offset).toFixed(2)} ${(70 + offset).toFixed(2)}`;
+      const thickness = index === 0 ? 7 : 6;
+      track = `<path d="${arc}" fill="none" stroke="${COLORS.track}" stroke-width="${thickness}" stroke-linecap="round"/>`;
+      if (value > 0) {
+        const length = 2 * Math.PI * radius * 0.75;
+        track += `<path d="${arc}" fill="none" stroke="${color}" stroke-width="${thickness}" stroke-linecap="round" stroke-dasharray="${(value * length / 100).toFixed(1)} 400"/>`;
+      }
+    } else {
+      track = `<rect x="16" y="${y + 6}" width="112" height="6" rx="3" fill="${COLORS.track}"/>`;
+      if (value > 0) {
+        track += `<rect x="16" y="${y + 6}" width="${(value * 1.12).toFixed(2)}" height="6" rx="3" fill="${color}"/>`;
+      }
+    }
+
+    return `
+  ${track}
+  <text x="${rings ? 34 : 16}" y="${y}" font-family="${FONT_FAMILY}" font-size="${rings ? 14 : 18}" font-weight="700" fill="${value === null ? COLORS.textSecondary : color}">${period}</text>
+  <text x="${rings ? 110 : 128}" y="${y}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="${valueSize}" font-weight="700" fill="${available ? reset ? COLORS.cyan : COLORS.textPrimary : COLORS.textMuted}">${escapeXml(text)}</text>`;
+  }).join('');
+
+  return toDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>
+  ${gauges}
+  <text x="${rings ? 72 : 16}" y="${rings ? 128 : 24}" text-anchor="${rings ? 'middle' : 'start'}" font-family="${FONT_FAMILY}" font-size="${titleSize}" font-weight="700" fill="${reset || syncing ? COLORS.cyan : COLORS.textSecondary}">${escapeXml(title)}</text>
+  ${offlineDot(online, 127, 16)}
+</svg>`);
+}
+
+const PACE_STATUS = {
+  'on-track': ['ON TRACK', COLORS.emerald],
+  fast: ['FAST', COLORS.amber],
+  exhausted: ['EXHAUSTED', COLORS.red],
+  learning: ['COLLECTING', COLORS.textSecondary],
+  stale: ['STALE DATA', COLORS.textSecondary],
+  'no-reset': ['NO RESET TIME', COLORS.textSecondary],
+  unavailable: ['NO QUOTA DATA', COLORS.textSecondary],
+};
+
+function renderQuotaPaceKey({
+  tag = 'QUO',
+  rate = null,
+  status = 'unavailable',
+  emptyIn = '',
+  resetsIn = '',
+  showReset = false,
+  online = true,
+} = {}) {
+  const [label, color] = online ? PACE_STATUS[status] : ['OFFLINE', COLORS.red];
+  const value = !online || rate === null ? '--' : rate > 0 && rate < 0.1
+    ? '&lt;0.1'
+    : rate.toFixed(rate < 10 ? 1 : 0);
+  const titleSize = tag.length > 12 ? 9 : tag.length > 8 ? 11 : 14;
+  const details = showReset && online && (emptyIn || resetsIn);
+  const content = details
+    ? [['EMPTY IN', emptyIn], ['RESET IN', resetsIn]].map(([label, time], i) => {
+        const y = 63 + i * 36;
+        return `<text x="16" y="${y}" font-family="${FONT_FAMILY}" font-size="12" font-weight="700" fill="${COLORS.textSecondary}">${label}</text>
+  <text x="128" y="${y}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="${(time || '').length > 5 ? 13 : 20}" font-weight="700" fill="${COLORS.cyan}">${escapeXml(time || '--')}</text>`;
+      }).join('')
+    : `<text x="72" y="77" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="${value.length > 4 ? 29 : 38}" font-weight="700" fill="${COLORS.textPrimary}">${value}</text>
+  <text x="72" y="99" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="14" font-weight="700" fill="${COLORS.textSecondary}">QUOTA %/H</text>`;
+
+  return toDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>
+  <text x="16" y="25" font-family="${FONT_FAMILY}" font-size="${titleSize}" font-weight="700" fill="${COLORS.textSecondary}">${escapeXml(tag)}</text>
+  ${content}
+  <text x="72" y="126" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="14" font-weight="700" fill="${color}">${label}</text>
+  ${offlineDot(online)}
+</svg>`);
 }
 
 function renderAttentionKey({ count = 0, hasFailed = false, pulse = false, online = true } = {}) {
@@ -273,6 +380,8 @@ module.exports = {
   quotaColor,
   wrapTitle,
   renderQuotaKey,
+  renderDoubleQuotaKey,
+  renderQuotaPaceKey,
   renderAttentionKey,
   renderWorkingKey,
   renderIdleKey,

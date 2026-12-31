@@ -2,13 +2,31 @@ const fs = require('fs');
 const path = require('path');
 const {
   renderQuotaKey,
+  renderDoubleQuotaKey,
   renderAttentionKey,
   renderWorkingKey,
   renderIdleKey,
   renderSpotlightKey,
 } = require('../com.orifer.t3streamdeck.sdPlugin/lib/svgRenderer');
 
+const doubleQuota = {
+  tag: 'AG',
+  session: { percent: 82, resetsIn: '3h51m' },
+  weekly: { percent: 24, resetsIn: '2d4h' },
+};
+
 const scenarios = [
+  {
+    name: 'Quota gauge layouts',
+    keys: [
+      renderQuotaKey({ tag: 'AG 5H', percent: 82 }),
+      renderDoubleQuotaKey(doubleQuota),
+      renderDoubleQuotaKey({ ...doubleQuota, layout: 'rings' }),
+      renderQuotaKey({ tag: 'AG 5H', percent: 82, resetsIn: '3h51m', showReset: true }),
+      renderDoubleQuotaKey({ ...doubleQuota, showReset: true }),
+      renderDoubleQuotaKey({ ...doubleQuota, layout: 'rings', showReset: true }),
+    ],
+  },
   {
     name: 'Scenario 1 — Needs Attention (Active Alert)',
     keys: [

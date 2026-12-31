@@ -2,7 +2,7 @@
   "SDKVersion": 2,
   "Author": "orifer",
   "Name": "T3 Code Deck",
-  "Description": "Glanceable 6-key Stream Deck dashboard for T3 Code primary quotas and live session states (Windows).",
+  "Description": "Glanceable Stream Deck dashboard for configurable T3 Code quota gauges and live session states (Windows).",
   "Icon": "imgs/plugin-icon",
   "CodePath": "plugin.js",
   "Category": "T3 Code",
@@ -24,27 +24,59 @@
   "Actions": [
     {
       "Icon": "imgs/plugin-icon",
-      "Name": "Session Quota (5H)",
+      "Name": "Quota Gauge",
       "States": [
         {
           "Image": "imgs/plugin-icon"
         }
       ],
-      "Tooltip": "Primary 5-hour session quota gauge. Tap to refresh & peek reset time.",
-      "UUID": "com.orifer.t3streamdeck.quota.session",
+      "Tooltip": "Choose an account, limit, and single or double gauge layout in the settings panel.",
+      "UUID": "com.orifer.t3streamdeck.quota.gauge",
+      "PropertyInspectorPath": "pi/quota.html",
       "SupportedInMultiActions": false,
       "UserTitleEnabled": false
     },
     {
       "Icon": "imgs/plugin-icon",
-      "Name": "Weekly Quota (7D)",
+      "Name": "Quota Pace",
       "States": [
         {
           "Image": "imgs/plugin-icon"
         }
       ],
-      "Tooltip": "Primary weekly quota gauge. Tap to refresh & peek reset time.",
+      "Tooltip": "Recent quota use per hour. Tap for estimated time to empty and reset.",
+      "UUID": "com.orifer.t3streamdeck.quota.pace",
+      "PropertyInspectorPath": "pi/quota.html",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
+      "Name": "Antigravity Session (5H)",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Legacy configurable quota gauge defaulting to Antigravity 5-hour session.",
+      "UUID": "com.orifer.t3streamdeck.quota.session",
+      "PropertyInspectorPath": "pi/quota.html",
+      "VisibleInActionsList": false,
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
+      "Name": "Antigravity Weekly (7D)",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "Legacy configurable quota gauge defaulting to Antigravity weekly limit.",
       "UUID": "com.orifer.t3streamdeck.quota.weekly",
+      "PropertyInspectorPath": "pi/quota.html",
+      "VisibleInActionsList": false,
       "SupportedInMultiActions": false,
       "UserTitleEnabled": false
     },
