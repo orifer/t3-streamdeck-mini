@@ -12,7 +12,7 @@ test('manifest.json defines the configurable Quota Gauge, legacy hidden quota ke
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const uuids = manifest.Actions.map((a) => a.UUID);
 
-  assert.equal(manifest.Version, '2.0.0');
+  assert.equal(manifest.Version, require('../package.json').version);
   assert.deepEqual(uuids, [
     ACTIONS.QUOTA_GAUGE,
     ACTIONS.QUOTA_PACE,

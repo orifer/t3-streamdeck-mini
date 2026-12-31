@@ -1,6 +1,6 @@
 {
   "name": "t3-streamdeck-mini",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Glanceable 6-key Windows Stream Deck plugin for T3 Code primary quotas and live session states",
   "main": "com.orifer.t3streamdeck.sdPlugin/plugin.js",
   "scripts": {

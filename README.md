@@ -26,10 +26,7 @@ When you run multiple AI coding threads in parallel, the two things that break y
 1. **An agent silently waiting for approval** in another workspace while you're focused elsewhere.
 2. **Running blind on quota** until you suddenly hit a limit mid-task.
 
-**T3 Code Deck** turns a 6-key Stream Deck Mini into a dedicated peripheral HUD:
-- **Left column = Fuel gauges:** Primary **Session (`5H`)** and **Weekly (`7D`)** quota arcs only — zero cost clutter, zero 3P noise.
-- **Right 2×2 = Live session radar:** Instant counts for **Needs Attention**, **Working**, and **Idle**, plus a **Thread Spotlight** key that tells you *which* thread needs you next.
-- **Built for arm's-length legibility:** `44–58px` extrabold numbers, 270° color-shifting arcs, pulsing attention beacons, and zero filler prose.
+Set up your six keys with any combination of quota gauges, quota pace, and live session controls. Add more than one **Quota Gauge** to track different accounts or limits on their own keys.
 
 <div align="center">
   <img src="docs/states-strip.svg" alt="Key states: Reset peek, low quota, all clear, error alert, working, and offline" width="660"/>
@@ -37,16 +34,24 @@ When you run multiple AI coding threads in parallel, the two things that break y
 
 ---
 
-## The 6 Keys & Controls
+## Actions and controls
 
-| Slot | Key | Action UUID | What It Shows | Short Tap | Long Press |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Top-Left** | **Session Quota (`5H`)** | `com.orifer.t3streamdeck.quota.session` | 270° arc gauge + remaining `%` | Force sync + **3s reset countdown peek** (`3h51m`) | — |
-| **Bottom-Left** | **Weekly Quota (`7D`)** | `com.orifer.t3streamdeck.quota.weekly` | 270° arc gauge + remaining `%` | Force sync + **3s reset countdown peek** (`6d12h`) | — |
-| **Top-Middle** | **Needs Attention** | `com.orifer.t3streamdeck.attention` | Pulsing amber `WAIT` / crimson `ERROR` count, or calm green `CLEAR` | Jump to waiting thread (cycles if `>1`); refreshes when `0` | — |
-| **Top-Right** | **Working Sessions** | `com.orifer.t3streamdeck.working` | Running thread count + 3 animated cyan dots | Jump to active working thread (cycles if `>1`) | — |
-| **Bottom-Middle** | **Thread Spotlight** | `com.orifer.t3streamdeck.spotlight` | Highest-priority thread (`failed` → `waiting` → `working` → `idle`) + queue dots | **Open displayed thread** in T3 Code | **Cycle** to next thread (~450ms) |
-| **Bottom-Right** | **Idle Sessions** | `com.orifer.t3streamdeck.idle` | Unsettled idle / completed threads ready for your next prompt | Jump to most recently finished thread | — |
+| Action | What it shows | Short tap | Long press |
+| :--- | :--- | :--- | :--- |
+| **Quota Gauge** | Quota remaining for one limit or a 5H and 7D pair | Refresh and show reset countdowns for three seconds | ? |
+| **Quota Pace** | Recent quota use per hour and whether that pace could exhaust the limit before reset | Show estimated time to empty and time to reset | ? |
+| **Needs Attention** | Sessions waiting for input or approval, and failed sessions | Open a waiting thread or cycle through them | ? |
+| **Working Sessions** | Number of active sessions | Open a working thread or cycle through them | ? |
+| **Thread Spotlight** | Highest-priority thread | Open the displayed thread | Cycle to the next thread |
+| **Idle Sessions** | Number of idle or completed sessions | Open the most recently finished thread | ? |
+
+### Quota Gauge
+
+1. Drag **Quota Gauge** onto a key from the **T3 Code** category and select an **Account**.
+2. Choose **Single gauge** and pick a **Limit**, or choose **Double gauge ? Stacked bars** or **Double gauge ? Concentric rings** and pick a **Quota pair**. The rings put 5H on the outside and 7D on the inside.
+3. Enter an optional label, or leave it blank for the automatic account and limit label.
+
+Double gauges use the 5H and 7D limits reported for the same account and quota group. This works with direct Claude accounts when T3 reports both limits. Antigravity's primary and Claude & GPT limits appear as separate pairs. Accounts with only a monthly limit display a single gauge. Existing Session Quota and Weekly Quota keys keep working and can be configured in place.
 
 ### Quota Pace
 
@@ -70,7 +75,7 @@ Drag **Quota Pace** onto a key and select an account and limit. The key estimate
 
 1. Download **`com.orifer.t3streamdeck.streamDeckPlugin`** from the [**Latest Release**](https://github.com/orifer/t3-streamdeck-mini/releases/latest).
 2. Double-click the file to install it directly into **Elgato Stream Deck**.
-3. Open Stream Deck, find the **T3 Code** category, and drag the 6 actions onto your dedicated page.
+3. Open Stream Deck, find the **T3 Code** category, and drag the actions you want onto your deck.
 
 ### Option 2: Install from Source
 
@@ -142,4 +147,4 @@ flowchart LR
 
 ### Automated CI/CD
 - **PRs & pushes to `main`:** [ci.yml](.github/workflows/ci.yml) runs unit tests, builds the visual preview, packs `.streamDeckPlugin`, and uploads both as downloadable workflow artifacts.
-- **Releases:** Pushing a version tag (e.g. `git tag v2.0.1 && git push origin v2.0.1`) runs [release.yml](.github/workflows/release.yml) to build and publish a GitHub Release with `com.orifer.t3streamdeck.streamDeckPlugin` attached.
+- **Releases:** Pushing a version tag (e.g. `git tag v2.1.0 && git push origin v2.1.0`) runs [release.yml](.github/workflows/release.yml) to build and publish a GitHub Release with `com.orifer.t3streamdeck.streamDeckPlugin` attached.
