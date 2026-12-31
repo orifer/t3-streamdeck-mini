@@ -5,13 +5,14 @@ const path = require('path');
 
 const { ACTIONS, createPluginController } = require('../com.orifer.t3streamdeck.sdPlugin/plugin');
 
-test('manifest.json defines the 6 redesigned actions and removes cost/server keys', () => {
+test('manifest.json defines the configurable Quota Gauge, legacy hidden quota keys, and session actions', () => {
   const manifestPath = path.join(__dirname, '..', 'com.orifer.t3streamdeck.sdPlugin', 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const uuids = manifest.Actions.map((a) => a.UUID);
 
   assert.equal(manifest.Version, '2.0.0');
   assert.deepEqual(uuids, [
+    ACTIONS.QUOTA_GAUGE,
     ACTIONS.QUOTA_SESSION,
     ACTIONS.QUOTA_WEEKLY,
     ACTIONS.ATTENTION,
@@ -19,6 +20,8 @@ test('manifest.json defines the 6 redesigned actions and removes cost/server key
     ACTIONS.IDLE,
     ACTIONS.SPOTLIGHT,
   ]);
+  const hiddenUuids = manifest.Actions.filter((a) => a.VisibleInActionsList === false).map((a) => a.UUID);
+  assert.deepEqual(hiddenUuids, [ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]);
 });
 
 test('quota press triggers immediate refresh and temporary reset-countdown peek', async () => {

@@ -181,17 +181,27 @@ function parseQuotaLimits(raw) {
   const rawAccounts = Array.isArray(raw?.accounts) ? raw.accounts : [];
   const accounts = rawAccounts.map(normalizeQuotaAccount).filter(Boolean);
 
-  const antigravitySelection = resolveQuotaSelection(
-    { accounts },
-    { driver: 'antigravity', windowKind: 'session' }
-  );
-  const antigravityWeeklySelection = resolveQuotaSelection(
-    { accounts },
-    { driver: 'antigravity', windowKind: 'weekly' }
-  );
+  const antigravityAccount =
+    accounts.find((acc) => acc.driver === 'antigravity') ||
+    accounts.find((acc) =>
+      acc.windows.some((w) => w.id === 'gemini-5h' || w.id === 'gemini-weekly')
+    ) ||
+    accounts.find((acc) =>
+      acc.windows.some((w) => !w.isThirdParty && (w.kind === 'session' || w.kind === 'weekly'))
+    ) ||
+    null;
 
-  const antigravityAccount = antigravitySelection.account;
   const agWindows = antigravityAccount?.windows || [];
+  const agPrimary = agWindows.filter((w) => !w.isThirdParty);
+  const agSession =
+    agPrimary.find((w) => w.id === 'gemini-5h') ||
+    agPrimary.find((w) => w.kind === 'session') ||
+    null;
+  const agWeekly =
+    agPrimary.find((w) => w.id === 'gemini-weekly') ||
+    agPrimary.find((w) => w.kind === 'weekly') ||
+    null;
+
   const threePSession =
     agWindows.find((w) => w.id === '3p-5h') ||
     agWindows.find((w) => w.isThirdParty && w.kind === 'session') ||
@@ -215,12 +225,12 @@ function parseQuotaLimits(raw) {
     readAt: raw?.readAt || null,
     checkedAt: primaryAccount?.checkedAt || raw?.readAt || null,
     accounts,
-    session: antigravitySelection.window,
-    weekly: antigravityWeeklySelection.window,
+    session: agSession,
+    weekly: agWeekly,
     providers: {
       antigravity: {
-        session: antigravitySelection.window,
-        weekly: antigravityWeeklySelection.window,
+        session: agSession,
+        weekly: agWeekly,
       },
       threeP: {
         session: threePSession,
