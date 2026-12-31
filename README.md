@@ -40,7 +40,7 @@ Set up your six keys with any combination of quota gauges, quota pace, and live 
 | :--- | :--- | :--- | :--- |
 | **Quota Gauge** | Quota remaining for one limit or a 5H and 7D pair | Refresh and show reset countdowns for three seconds | ? |
 | **Quota Pace** | Recent quota use per hour and whether that pace could exhaust the limit before reset | Show estimated time to empty and time to reset | ? |
-| **Needs Attention** | Sessions waiting for input or approval, and failed sessions | Open a waiting thread or cycle through them | ? |
+| **Session Status** | A priority card for sessions that need help, are ready to review, or are running | Open the next thread in the highest-priority group | - |
 | **Working Sessions** | Number of active sessions | Open a working thread or cycle through them | ? |
 | **Thread Spotlight** | Highest-priority thread | Open the displayed thread | Cycle to the next thread |
 | **Idle Sessions** | Number of idle or completed sessions | Open the most recently finished thread | ? |
@@ -48,10 +48,20 @@ Set up your six keys with any combination of quota gauges, quota pace, and live 
 ### Quota Gauge
 
 1. Drag **Quota Gauge** onto a key from the **T3 Code** category and select an **Account**.
-2. Choose **Single gauge** and pick a **Limit**, or choose **Double gauge ? Stacked bars** or **Double gauge ? Concentric rings** and pick a **Quota pair**. The rings put 5H on the outside and 7D on the inside.
+2. Choose **Classic gauge**, **Large numbers**, **Stacked bars**, or **Concentric rings**. Classic gauge always shows a single limit. The other layouts can show a 5H and 7D pair when the account reports both. With a pair, Large numbers gives each percentage its own row, and Concentric rings puts 5H on the outside and 7D on the inside. Colors show quota health in every layout. Ring layouts show the remaining percentage as a number without the percent sign. Tap the key to see reset times.
 3. Enter an optional label, or leave it blank for the automatic account and limit label.
 
-Double gauges use the 5H and 7D limits reported for the same account and quota group. This works with direct Claude accounts when T3 reports both limits. Antigravity's primary and Claude & GPT limits appear as separate pairs. Accounts with only a monthly limit display a single gauge. Existing Session Quota and Weekly Quota keys keep working and can be configured in place.
+Double gauges use the 5H and 7D limits reported for the same account and quota group. This works with direct Claude accounts when T3 reports both limits. Antigravity's primary and Claude & GPT limits appear as separate pairs. Accounts with only a monthly limit display that limit in the selected layout. Existing Session Quota and Weekly Quota keys keep working and can be configured in place.
+
+### Session Status
+
+Add **Session Status** to see help requests, completed work, and running sessions on one key. The large count highlights the first group with work, in this order.
+
+1. **Help** includes approvals, questions, and failed sessions.
+2. **Review** includes completed sessions you have yet to settle in T3.
+3. **Run** includes active sessions.
+
+Tap to open a thread from the group shown on the card. Repeated taps cycle through that group, and opening a completed thread leaves it in Review until you settle it in T3. Use Session Status for new keys. Existing Needs Attention keys still work.
 
 ### Quota Pace
 

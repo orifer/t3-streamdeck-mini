@@ -82,6 +82,19 @@
     },
     {
       "Icon": "imgs/plugin-icon",
+      "Name": "Session Status",
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ],
+      "Tooltip": "See what needs help, what is running, and what is ready to review. Tap to open the next priority thread.",
+      "UUID": "com.orifer.t3streamdeck.session-status",
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    },
+    {
+      "Icon": "imgs/plugin-icon",
       "Name": "Needs Attention",
       "States": [
         {
@@ -90,6 +103,7 @@
       ],
       "Tooltip": "Sessions waiting for input or failed. Tap to jump to the next waiting thread.",
       "UUID": "com.orifer.t3streamdeck.attention",
+      "VisibleInActionsList": false,
       "SupportedInMultiActions": false,
       "UserTitleEnabled": false
     },

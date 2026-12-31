@@ -13,8 +13,10 @@ const {
 const {
   renderQuotaKey,
   renderDoubleQuotaKey,
+  renderStyledQuotaKey,
   renderQuotaPaceKey,
   renderAttentionKey,
+  renderSessionStatusKey,
   renderWorkingKey,
   renderIdleKey,
   renderSpotlightKey,
@@ -25,6 +27,7 @@ const ACTIONS = {
   QUOTA_PACE: 'com.orifer.t3streamdeck.quota.pace',
   QUOTA_SESSION: 'com.orifer.t3streamdeck.quota.session',
   QUOTA_WEEKLY: 'com.orifer.t3streamdeck.quota.weekly',
+  SESSION_STATUS: 'com.orifer.t3streamdeck.session-status',
   ATTENTION: 'com.orifer.t3streamdeck.attention',
   WORKING: 'com.orifer.t3streamdeck.working',
   IDLE: 'com.orifer.t3streamdeck.idle',
@@ -66,7 +69,7 @@ function getEffectiveQuotaSettings(action, rawSettings = {}) {
       (s.windowKind && String(s.windowKind).trim())
   );
 
-  const layout = s.layout === 'bars' || s.layout === 'rings' ? s.layout : 'single';
+  const layout = ['bars', 'rings', 'large'].includes(s.layout) ? s.layout : 'single';
   const doubleGroup = typeof s.doubleGroup === 'string' ? s.doubleGroup : '';
 
   if (!hasExplicitTarget) {
@@ -115,6 +118,7 @@ function createPluginController({
       attention: [],
       working: [],
       idle: [],
+      review: [],
       priorityQueue: [],
       hasFailed: false,
       counts: { attention: 0, failed: 0, waiting: 0, working: 0, idle: 0, total: 0 },
@@ -130,6 +134,7 @@ function createPluginController({
     workTick: 0,
   };
 
+  const statusCursors = { attention: 0, review: 0, working: 0 };
   let quotaInFlight = null;
   let quotaSamples = new Map();
   let sessionsInFlight = false;
@@ -174,18 +179,28 @@ function createPluginController({
         }));
       }
 
-      const resetsIn = formatResetCountdown(win?.resetsAt, now);
-      return sendImage(
-        context,
-        renderQuotaKey({
-          tag,
-          percent: win ? win.remainingPercent : null,
-          resetsIn,
-          showReset,
-          online,
-          syncing,
-        })
-      );
+      const options = {
+        tag,
+        percent: win?.remainingPercent,
+        resetsIn: formatResetCountdown(win?.resetsAt, now),
+        showReset,
+        online,
+        syncing,
+      };
+      return sendImage(context, effective.layout === 'single'
+        ? renderQuotaKey(options)
+        : renderStyledQuotaKey({ ...options, layout: effective.layout }));
+    }
+
+    if (action === ACTIONS.SESSION_STATUS) {
+      const { attention, working, review, hasFailed, online } = state.sessions;
+      return sendImage(context, renderSessionStatusKey({
+        help: attention.length,
+        run: working.length,
+        review: review.length,
+        hasFailed,
+        online,
+      }));
     }
 
     if (action === ACTIONS.ATTENTION) {
@@ -310,6 +325,7 @@ function createPluginController({
         attention: res.attention || [],
         working: res.working || [],
         idle: res.idle || [],
+        review: res.review || [],
         priorityQueue: res.priorityQueue || [],
         hasFailed: Boolean(res.hasFailed),
         counts: res.counts || { attention: 0, failed: 0, waiting: 0, working: 0, idle: 0, total: 0 },
@@ -323,7 +339,7 @@ function createPluginController({
       state.sessions.online = false;
     } finally {
       sessionsInFlight = false;
-      renderAll(new Set([ACTIONS.ATTENTION, ACTIONS.WORKING, ACTIONS.IDLE, ACTIONS.SPOTLIGHT]));
+      renderAll(new Set([ACTIONS.SESSION_STATUS, ACTIONS.ATTENTION, ACTIONS.WORKING, ACTIONS.IDLE, ACTIONS.SPOTLIGHT]));
     }
   }
 
@@ -359,7 +375,7 @@ function createPluginController({
     pollSessions();
   }
 
-  function openBucketThread(bucketKey) {
+  function openBucketThread(bucketKey, cursors = state.cursors) {
     const list = state.sessions[bucketKey] || [];
     if (list.length === 0) {
       if (bucketKey === 'attention') {
@@ -370,9 +386,9 @@ function createPluginController({
       }
       return;
     }
-    const idx = state.cursors[bucketKey] % list.length;
+    const idx = cursors[bucketKey] % list.length;
     const thread = list[idx];
-    state.cursors[bucketKey] = (idx + 1) % list.length;
+    cursors[bucketKey] = (idx + 1) % list.length;
 
     const spotlightIdx = state.sessions.priorityQueue.findIndex((t) => t.threadId === thread.threadId);
     if (spotlightIdx >= 0) {
@@ -430,6 +446,13 @@ function createPluginController({
 
       if (QUOTA_ACTION_SET.has(action)) {
         handleQuotaPress(context);
+      } else if (action === ACTIONS.SESSION_STATUS) {
+        const bucket = ['attention', 'review', 'working'].find((name) => state.sessions[name].length > 0);
+        if (state.sessions.online && bucket) {
+          openBucketThread(bucket, statusCursors);
+        } else {
+          pollSessions();
+        }
       } else if (action === ACTIONS.ATTENTION) {
         openBucketThread('attention');
       } else if (action === ACTIONS.WORKING) {

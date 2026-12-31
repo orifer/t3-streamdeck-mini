@@ -3,7 +3,9 @@ const path = require('path');
 const {
   renderQuotaKey,
   renderDoubleQuotaKey,
+  renderStyledQuotaKey,
   renderAttentionKey,
+  renderSessionStatusKey,
   renderWorkingKey,
   renderIdleKey,
   renderSpotlightKey,
@@ -15,14 +17,38 @@ const doubleQuota = {
   weekly: { percent: 24, resetsIn: '2d4h' },
 };
 
+const monthlyQuota = { tag: 'CDX MO', percent: 49, resetsIn: '2d4h' };
+
 const scenarios = [
+  {
+    name: 'Session Status priority card',
+    keys: [
+      renderSessionStatusKey({ help: 1, run: 3, review: 2 }),
+      renderSessionStatusKey({ run: 1, review: 1 }),
+      renderSessionStatusKey({ run: 3 }),
+      renderSessionStatusKey(),
+      renderSessionStatusKey({ help: 2, review: 1, hasFailed: true }),
+      renderSessionStatusKey({ online: false }),
+    ],
+  },
+  {
+    name: 'Monthly quota layouts',
+    keys: [
+      renderQuotaKey(monthlyQuota),
+      renderStyledQuotaKey({ ...monthlyQuota, layout: 'bars' }),
+      renderStyledQuotaKey({ ...monthlyQuota, layout: 'rings' }),
+      renderStyledQuotaKey({ ...monthlyQuota, layout: 'large' }),
+      renderStyledQuotaKey({ ...monthlyQuota, layout: 'rings', showReset: true }),
+      renderStyledQuotaKey({ ...monthlyQuota, layout: 'large', showReset: true }),
+    ],
+  },
   {
     name: 'Quota gauge layouts',
     keys: [
-      renderQuotaKey({ tag: 'AG 5H', percent: 82 }),
+      renderDoubleQuotaKey({ ...doubleQuota, layout: 'large' }),
       renderDoubleQuotaKey(doubleQuota),
       renderDoubleQuotaKey({ ...doubleQuota, layout: 'rings' }),
-      renderQuotaKey({ tag: 'AG 5H', percent: 82, resetsIn: '3h51m', showReset: true }),
+      renderDoubleQuotaKey({ ...doubleQuota, layout: 'large', showReset: true }),
       renderDoubleQuotaKey({ ...doubleQuota, showReset: true }),
       renderDoubleQuotaKey({ ...doubleQuota, layout: 'rings', showReset: true }),
     ],

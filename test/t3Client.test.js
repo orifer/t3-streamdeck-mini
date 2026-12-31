@@ -9,6 +9,7 @@ const {
   getQuotaPairs,
   resolveQuotaPair,
   classifyThreads,
+  getThreadAppUrl,
   formatResetCountdown,
   loadConfiguredProjects,
   discoverT3Projects,
@@ -133,6 +134,16 @@ test('formatResetCountdown formats minutes, hours, days, and expired states', ()
   assert.equal(formatResetCountdown(null, now), '');
 });
 
+test('getThreadAppUrl targets the exact T3 desktop thread and drops unrelated URL parameters', () => {
+  const threadId = 'thread:delegated-task:example';
+  const link = `https://app.t3.codes/threads/local-env/${encodeURIComponent(threadId)}?prompt=ignore`;
+  assert.equal(getThreadAppUrl({ threadId, link }), 't3code://threads/local-env/thread%3Adelegated-task%3Aexample');
+  assert.equal(getThreadAppUrl({ threadId: 'other-thread', link }), null);
+  assert.equal(getThreadAppUrl({ threadId, link: link.replace('app.t3.codes', 'example.com') }), null);
+  assert.equal(getThreadAppUrl({ threadId, link: 'https://app.t3.codes/threads/local-env/%zz' }), null);
+  assert.equal(getThreadAppUrl({ threadId }), null);
+});
+
 test('classifyThreads buckets attention (including running+waitingForInput), working, idle and filters noise', () => {
   const now = Date.parse('2026-12-27T23:00:00.000Z');
   const threads = [
@@ -199,6 +210,7 @@ test('classifyThreads buckets attention (including running+waitingForInput), wor
   assert.equal(classified.counts.waiting, 1);
   assert.equal(classified.counts.working, 1);
   assert.equal(classified.counts.idle, 1);
+  assert.deepEqual(classified.review.map((thread) => thread.threadId), ['t-idle']);
   assert.equal(classified.counts.total, 4);
   assert.equal(classified.hasFailed, true);
 

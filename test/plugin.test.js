@@ -5,7 +5,7 @@ const path = require('path');
 const vm = require('node:vm');
 
 const { ACTIONS, createPluginController } = require('../com.orifer.t3streamdeck.sdPlugin/plugin');
-const { parseQuotaLimits } = require('../com.orifer.t3streamdeck.sdPlugin/lib/t3Client');
+const { classifyThreads, getThreadAppUrl, parseQuotaLimits } = require('../com.orifer.t3streamdeck.sdPlugin/lib/t3Client');
 
 test('manifest.json defines the configurable Quota Gauge, legacy hidden quota keys, and session actions', () => {
   const manifestPath = path.join(__dirname, '..', 'com.orifer.t3streamdeck.sdPlugin', 'manifest.json');
@@ -18,13 +18,14 @@ test('manifest.json defines the configurable Quota Gauge, legacy hidden quota ke
     ACTIONS.QUOTA_PACE,
     ACTIONS.QUOTA_SESSION,
     ACTIONS.QUOTA_WEEKLY,
+    ACTIONS.SESSION_STATUS,
     ACTIONS.ATTENTION,
     ACTIONS.WORKING,
     ACTIONS.IDLE,
     ACTIONS.SPOTLIGHT,
   ]);
   const hiddenUuids = manifest.Actions.filter((a) => a.VisibleInActionsList === false).map((a) => a.UUID);
-  assert.deepEqual(hiddenUuids, [ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]);
+  assert.deepEqual(hiddenUuids, [ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY, ACTIONS.ATTENTION]);
 });
 
 test('quota press triggers immediate refresh and temporary reset-countdown peek', async () => {
@@ -264,21 +265,34 @@ test('double gauge layout and pair settings render end to end and preserve the s
   assert.match(rendered.get('key'), />82%<.*>24%</s);
   assert.match(rendered.get('key'), /width="112" height="6"/);
 
-  select('layoutSelect', 'rings');
-  assert.match(rendered.get('key'), / A 60 60 .* A 49 49 /s);
+  select('layoutSelect', 'large');
+  assert.match(rendered.get('key'), /font-size="49"[^>]*>82<.*>%<.*>24<.*>%</s);
+  assert.doesNotMatch(rendered.get('key'), /width="112"| A 66 66 |>AG</);
   ctrl.handleMessage({ event: 'keyDown', action, context: 'key' });
-  assert.match(rendered.get('key'), />3h51m<.*>2d4h<.*>RESET</s);
-  assert.doesNotMatch(rendered.get('other'), />RESET</);
+  assert.match(rendered.get('key'), />3h51m<.*>2d4h<.*>AG \| RESET</s);
   await ctrl.pollQuota();
   now += 3500;
   timers[0]();
-  assert.match(rendered.get('key'), />82%<.*>24%</s);
+
+  select('layoutSelect', 'rings');
+  assert.match(rendered.get('key'), / A 66 66 .* A 56 56 /s);
+  assert.match(rendered.get('key'), /fill="#22C55E">5H<.*fill="#F59E0B">7D</s);
+  ctrl.handleMessage({ event: 'keyDown', action, context: 'key' });
+  assert.match(rendered.get('key'), />3h51m<.*>2d4h<.*>AG \| RESET</s);
+  assert.doesNotMatch(rendered.get('key'), / A 66 66 /);
+  assert.doesNotMatch(rendered.get('other'), />RESET</);
+  await ctrl.pollQuota();
+  now += 3500;
+  timers.at(-1)();
+  assert.match(rendered.get('key'), />82<.*>24</s);
+  assert.doesNotMatch(rendered.get('key'), />%</);
 
   select('pairSelect', 'third-party');
-  assert.match(rendered.get('key'), />100%<.*>0%<.*>3P</s);
+  assert.match(rendered.get('key'), /textLength="56"[^>]*>100<.*>0<.*>3P</s);
+  assert.match(rendered.get('key'), /fill="#EF4444">7D</);
   windows.pop();
   await ctrl.pollQuota();
-  assert.match(rendered.get('key'), />100%<.*>--<.*>3P</s);
+  assert.match(rendered.get('key'), />100<.*>--<.*>3P</s);
 
   select('layoutSelect', 'single');
   assert.equal(elements.get('windowSelect').value, 'gemini-weekly');
@@ -287,6 +301,14 @@ test('double gauge layout and pair settings render end to end and preserve the s
   select('layoutSelect', 'rings');
   assert.equal(elements.get('windowRow').hidden, false);
   assert.match(elements.get('pairHelp').textContent, /no 5H and 7D pair/);
+  assert.match(rendered.get('key'), / A 64 64 .*stroke-width="11".*CDX MO<.*>50</s);
+  assert.doesNotMatch(rendered.get('key'), />%</);
+  assert.doesNotMatch(rendered.get('key'), / A 56 56 /);
+  select('layoutSelect', 'bars');
+  assert.match(rendered.get('key'), /width="134" height="108".*x="19" y="96" width="106" height="12".*width="53\.00".*>50<tspan[^>]*>%</s);
+  select('layoutSelect', 'large');
+  assert.match(rendered.get('key'), /width="134" height="108".*>50<tspan[^>]*>%</s);
+  select('layoutSelect', 'single');
   assert.match(rendered.get('key'), />50<.*>CDX MO</s);
 });
 
@@ -363,6 +385,62 @@ test('Quota Pace uses fresh samples for the selected Claude quota and peeks at i
   now += 15 * 60_000;
   await ctrl.pollQuota();
   assert.match(key, />STALE DATA</);
+});
+
+test('Session Status opens and cycles review threads before running threads, while help takes priority', async () => {
+  const running = { threadId: 'running', status: 'running' };
+  const draft = { threadId: 'draft', status: 'idle' };
+  const earlier = { threadId: 'earlier', status: 'completed', link: 'https://app.t3.codes/threads/local-env/earlier', updatedAt: '2026-12-27T22:00:00Z' };
+  const recent = { threadId: 'recent', status: 'completed', link: 'https://app.t3.codes/threads/local-env/recent', updatedAt: '2026-12-27T23:00:00Z' };
+  const settled = { threadId: 'settled', status: 'completed', settled: true };
+  let threads = [running, draft, earlier, recent, settled];
+  let image;
+  let offline = false;
+  const opened = [];
+  const ctrl = createPluginController({
+    sendImage: (_context, uri) => { image = decodeURIComponent(uri); },
+    fetchSessionsFn: async () => {
+      if (offline) throw new Error('Offline');
+      return classifyThreads(threads);
+    },
+    openThreadFn: (thread) => opened.push(getThreadAppUrl(thread) || thread.threadId),
+  });
+  const button = { action: ACTIONS.SESSION_STATUS, context: 'status' };
+  const tap = () => ctrl.handleMessage({ event: 'keyDown', ...button });
+  ctrl.handleMessage({ event: 'willAppear', ...button });
+  await ctrl.pollSessions();
+
+  assert.match(image, />2<.*>READY TO REVIEW<.*>RUN<.*>1</s);
+  tap();
+  tap();
+  assert.deepEqual(opened, ['t3code://threads/local-env/recent', 't3code://threads/local-env/earlier']);
+  await ctrl.pollSessions();
+  assert.match(image, />2<.*>READY TO REVIEW</s);
+
+  threads.push({ threadId: 'waiting', status: 'waiting' }, { threadId: 'failed', status: 'failed' });
+  await ctrl.pollSessions();
+  assert.match(image, />2<.*fill="#F87171">NEEDS HELP</s);
+  tap();
+  assert.equal(opened.at(-1), 'failed');
+
+  threads = [running, draft, settled];
+  await ctrl.pollSessions();
+  assert.match(image, />1<.*>RUNNING</s);
+  tap();
+  assert.equal(opened.at(-1), 'running');
+
+  threads = [draft, settled];
+  await ctrl.pollSessions();
+  assert.match(image, />ALL CLEAR</);
+  tap();
+  assert.equal(opened.length, 4);
+  await Promise.resolve();
+
+  offline = true;
+  await ctrl.pollSessions();
+  assert.match(image, />OFFLINE</);
+  tap();
+  assert.equal(opened.length, 4);
 });
 
 test('attention tap cycles waiting threads and spotlight supports short tap (open) vs long press (cycle)', async () => {
