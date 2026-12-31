@@ -74,6 +74,10 @@ function renderQuotaKey({
     centerMarkup = `<text x="72" y="88" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="${numSize}" font-weight="700" fill="${COLORS.textPrimary}">${clamped}</text>`;
   }
 
+  const tagText = String(tag || '');
+  const tagSize = tagText.length > 6 ? 11 : tagText.length > 3 ? 12 : 14;
+  const tagSpacing = tagText.length > 6 ? 0.8 : tagText.length > 3 ? 1.2 : 2;
+
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
   <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>
   <path d="${ARC_PATH}" fill="none" stroke="${COLORS.track}" stroke-width="7" stroke-linecap="round"/>
@@ -83,7 +87,7 @@ function renderQuotaKey({
       : ''
   }
   ${centerMarkup}
-  <text x="72" y="128" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="14" font-weight="700" letter-spacing="2" fill="${syncing || isResetMode ? COLORS.cyan : COLORS.textMuted}">${escapeXml(tag)}</text>
+  <text x="72" y="128" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="${tagSize}" font-weight="700" letter-spacing="${tagSpacing}" fill="${syncing || isResetMode ? COLORS.cyan : COLORS.textMuted}">${escapeXml(tagText)}</text>
   ${offlineDot(online)}
 </svg>`;
 

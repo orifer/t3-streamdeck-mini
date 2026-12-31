@@ -5,6 +5,8 @@ const {
   openThread,
   openT3App,
   formatResetCountdown,
+  resolveQuotaSelection,
+  buildQuotaTag,
 } = require('./lib/t3Client');
 const {
   renderQuotaKey,
@@ -15,6 +17,7 @@ const {
 } = require('./lib/svgRenderer');
 
 const ACTIONS = {
+  QUOTA_GAUGE: 'com.orifer.t3streamdeck.quota.gauge',
   QUOTA_SESSION: 'com.orifer.t3streamdeck.quota.session',
   QUOTA_WEEKLY: 'com.orifer.t3streamdeck.quota.weekly',
   ATTENTION: 'com.orifer.t3streamdeck.attention',
@@ -22,6 +25,14 @@ const ACTIONS = {
   IDLE: 'com.orifer.t3streamdeck.idle',
   SPOTLIGHT: 'com.orifer.t3streamdeck.spotlight',
 };
+
+const QUOTA_DEFAULTS = {
+  [ACTIONS.QUOTA_GAUGE]: { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'session', tag: '' },
+  [ACTIONS.QUOTA_SESSION]: { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'session', tag: '' },
+  [ACTIONS.QUOTA_WEEKLY]: { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'weekly', tag: '' },
+};
+
+const QUOTA_ACTION_SET = new Set(Object.keys(QUOTA_DEFAULTS));
 
 const SESSION_POLL_MS = 4000;
 const QUOTA_POLL_MS = 60000;
@@ -39,8 +50,35 @@ function parseArgs(argv) {
   return args;
 }
 
+function getEffectiveQuotaSettings(action, rawSettings = {}) {
+  const defaults = QUOTA_DEFAULTS[action] || QUOTA_DEFAULTS[ACTIONS.QUOTA_GAUGE];
+  const s = rawSettings && typeof rawSettings === 'object' ? rawSettings : {};
+  const hasExplicitTarget = Boolean(
+    (s.accountId && String(s.accountId).trim()) ||
+      (s.driver && String(s.driver).trim()) ||
+      (s.windowId && String(s.windowId).trim()) ||
+      (s.windowKind && String(s.windowKind).trim())
+  );
+
+  if (!hasExplicitTarget) {
+    return {
+      ...defaults,
+      tag: typeof s.tag === 'string' ? s.tag : defaults.tag,
+    };
+  }
+
+  return {
+    accountId: typeof s.accountId === 'string' ? s.accountId.trim() : '',
+    driver: typeof s.driver === 'string' ? s.driver.trim() : '',
+    windowId: typeof s.windowId === 'string' ? s.windowId.trim() : '',
+    windowKind: typeof s.windowKind === 'string' ? s.windowKind.trim() : '',
+    tag: typeof s.tag === 'string' ? s.tag : '',
+  };
+}
+
 function createPluginController({
   sendImage,
+  sendToPI = () => {},
   fetchQuotaFn = fetchQuota,
   fetchSessionsFn = fetchSessions,
   openThreadFn = openThread,
@@ -55,6 +93,8 @@ function createPluginController({
   const state = {
     quota: {
       online: false,
+      readAt: null,
+      accounts: [],
       session: null,
       weekly: null,
       syncing: false,
@@ -68,10 +108,7 @@ function createPluginController({
       hasFailed: false,
       counts: { attention: 0, failed: 0, waiting: 0, working: 0, idle: 0, total: 0 },
     },
-    showResetUntil: {
-      session: 0,
-      weekly: 0,
-    },
+    showResetUntil: {}, // context -> timestamp
     cursors: {
       attention: 0,
       working: 0,
@@ -87,17 +124,30 @@ function createPluginController({
 
   function renderContext(context, entry) {
     const now = nowFn();
-    const { action } = entry;
+    const { action, settings } = entry;
 
-    if (action === ACTIONS.QUOTA_SESSION || action === ACTIONS.QUOTA_WEEKLY) {
-      const isSession = action === ACTIONS.QUOTA_SESSION;
-      const win = isSession ? state.quota.session : state.quota.weekly;
-      const showReset = now < (isSession ? state.showResetUntil.session : state.showResetUntil.weekly);
+    if (QUOTA_ACTION_SET.has(action)) {
+      const effective = getEffectiveQuotaSettings(action, settings);
+      let resolved;
+      if (Array.isArray(state.quota.accounts) && state.quota.accounts.length > 0) {
+        resolved = resolveQuotaSelection(state.quota, effective);
+      } else {
+        // Fallback for minimal mock data containing only { session, weekly }
+        const isWeekly = effective.windowKind === 'weekly' || effective.windowId === 'gemini-weekly';
+        const win = isWeekly ? state.quota.weekly : state.quota.session;
+        resolved = {
+          account: null,
+          window: win || null,
+          tag: buildQuotaTag({ win: win || null, settings: effective }),
+        };
+      }
+      const win = resolved.window;
+      const showReset = now < (state.showResetUntil[context] || 0);
       const resetsIn = win?.resetsAt ? formatResetCountdown(win.resetsAt, now) : '';
       return sendImage(
         context,
         renderQuotaKey({
-          tag: isSession ? '5H' : '7D',
+          tag: resolved.tag,
           percent: win ? win.remainingPercent : null,
           resetsIn,
           showReset,
@@ -165,6 +215,16 @@ function createPluginController({
     }
   }
 
+  function sendQuotaOptions(action, context) {
+    sendToPI(action, context, {
+      type: 'quotaOptions',
+      online: state.quota.online,
+      readAt: state.quota.readAt,
+      accounts: state.quota.accounts,
+      defaults: QUOTA_DEFAULTS[action] || QUOTA_DEFAULTS[ACTIONS.QUOTA_GAUGE],
+    });
+  }
+
   async function pollQuota() {
     if (quotaInFlight) return;
     quotaInFlight = true;
@@ -172,6 +232,8 @@ function createPluginController({
       const res = await fetchQuotaFn();
       state.quota = {
         online: true,
+        readAt: res.readAt || null,
+        accounts: Array.isArray(res.accounts) ? res.accounts : [],
         session: res.session || null,
         weekly: res.weekly || null,
         syncing: false,
@@ -181,7 +243,7 @@ function createPluginController({
       state.quota.syncing = false;
     } finally {
       quotaInFlight = false;
-      renderAll(new Set([ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]));
+      renderAll(QUOTA_ACTION_SET);
     }
   }
 
@@ -229,14 +291,15 @@ function createPluginController({
     renderAll(changed);
   }
 
-  function handleQuotaPress(kind) {
+  function handleQuotaPress(context) {
     const now = nowFn();
     state.quota.syncing = true;
-    state.showResetUntil[kind] = now + RESET_PEEK_MS;
-    renderAll(new Set([ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]));
+    state.showResetUntil[context] = now + RESET_PEEK_MS;
+    renderAll(QUOTA_ACTION_SET);
 
     setTimer(() => {
-      renderAll(new Set([ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]));
+      const entry = contexts.get(context);
+      if (entry) renderContext(context, entry);
     }, RESET_PEEK_MS + 50);
 
     pollQuota();
@@ -278,6 +341,7 @@ function createPluginController({
 
     if (event === 'willDisappear') {
       contexts.delete(context);
+      delete state.showResetUntil[context];
       const pending = pressTimers.get(context);
       if (pending) {
         clearTimer(pending.timer);
@@ -286,14 +350,34 @@ function createPluginController({
       return;
     }
 
+    if (event === 'didReceiveSettings') {
+      const existing = contexts.get(context);
+      const entry = { action: action || existing?.action, settings: payload?.settings || {} };
+      if (entry.action) {
+        contexts.set(context, entry);
+        renderContext(context, entry);
+      }
+      return;
+    }
+
+    if (event === 'sendToPlugin' && QUOTA_ACTION_SET.has(action)) {
+      if (payload?.type === 'getQuotaOptions') {
+        const shouldRefresh = Boolean(payload.refresh) || state.quota.accounts.length === 0;
+        if (shouldRefresh) {
+          Promise.resolve(pollQuota()).finally(() => sendQuotaOptions(action, context));
+        } else {
+          sendQuotaOptions(action, context);
+        }
+      }
+      return;
+    }
+
     if (event === 'keyDown') {
       const entry = contexts.get(context);
       if (!entry) return;
 
-      if (action === ACTIONS.QUOTA_SESSION) {
-        handleQuotaPress('session');
-      } else if (action === ACTIONS.QUOTA_WEEKLY) {
-        handleQuotaPress('weekly');
+      if (QUOTA_ACTION_SET.has(action)) {
+        handleQuotaPress(context);
       } else if (action === ACTIONS.ATTENTION) {
         openBucketThread('attention');
       } else if (action === ACTIONS.WORKING) {
@@ -367,6 +451,18 @@ function startPlugin() {
         );
       }
     },
+    sendToPI(action, context, payload) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            event: 'sendToPropertyInspector',
+            action,
+            context,
+            payload,
+          })
+        );
+      }
+    },
   });
 
   ws.on('open', () => {
@@ -395,6 +491,8 @@ if (require.main === module) {
 
 module.exports = {
   ACTIONS,
+  QUOTA_DEFAULTS,
+  getEffectiveQuotaSettings,
   createPluginController,
   parseArgs,
 };

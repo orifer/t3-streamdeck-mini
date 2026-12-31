@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>T3 Quota Gauge</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px 16px;
+      background: #2d2d2d;
+      color: #d8d8d8;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+    }
+    .row label {
+      width: 78px;
+      flex: 0 0 78px;
+      color: #9b9b9b;
+      text-align: right;
+      font-weight: 500;
+    }
+    .row select,
+    .row input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      height: 26px;
+      padding: 2px 8px;
+      border-radius: 3px;
+      border: 1px solid #1e1e1e;
+      background: #3d3d3d;
+      color: #f0f0f0;
+      font-size: 12px;
+      outline: none;
+    }
+    .row select:focus,
+    .row input[type="text"]:focus {
+      border-color: #38bdf8;
+    }
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      margin-left: 86px;
+      margin-top: 6px;
+      margin-bottom: 8px;
+    }
+    button {
+      height: 24px;
+      padding: 0 12px;
+      border-radius: 3px;
+      border: 1px solid #4d4d4d;
+      background: #3d3d3d;
+      color: #e6e6e6;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #4a4a4a;
+    }
+    .status {
+      margin-left: 86px;
+      color: #8c8c8c;
+      font-size: 11px;
+    }
+    .status.error {
+      color: #f87171;
+    }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <label for="accountSelect">Account</label>
+    <select id="accountSelect"></select>
+  </div>
+
+  <div class="row">
+    <label for="windowSelect">Limit</label>
+    <select id="windowSelect"></select>
+  </div>
+
+  <div class="row">
+    <label for="tagInput">Label</label>
+    <input id="tagInput" type="text" maxlength="8" placeholder="Auto (e.g. AG 5H)" />
+  </div>
+
+  <div class="actions">
+    <button id="refreshBtn" type="button">Refresh Accounts</button>
+  </div>
+
+  <div id="status" class="status">Loading accounts from T3 Code…</div>
+
+  <script>
+    let websocket = null;
+    let piUUID = '';
+    let actionUUID = '';
+    let accounts = [];
+    let settings = {};
+    let defaults = { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'session', tag: '' };
+
+    const accountSelect = document.getElementById('accountSelect');
+    const windowSelect = document.getElementById('windowSelect');
+    const tagInput = document.getElementById('tagInput');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const statusEl = document.getElementById('status');
+
+    function setStatus(text, isError = false) {
+      statusEl.textContent = text;
+      statusEl.className = isError ? 'status error' : 'status';
+    }
+
+    function send(payload) {
+      if (websocket && websocket.readyState === WebSocket.OPEN) {
+        websocket.send(JSON.stringify(payload));
+      }
+    }
+
+    function sendToPlugin(payload) {
+      send({
+        event: 'sendToPlugin',
+        action: actionUUID,
+        context: piUUID,
+        payload,
+      });
+    }
+
+    function saveSettings(next) {
+      settings = next;
+      send({
+        event: 'setSettings',
+        context: piUUID,
+        payload: settings,
+      });
+    }
+
+    function effectiveSettings() {
+      const hasTarget = Boolean(
+        settings.accountId || settings.driver || settings.windowId || settings.windowKind
+      );
+      if (!hasTarget) {
+        return Object.assign({}, defaults, { tag: settings.tag || '' });
+      }
+      return {
+        accountId: settings.accountId || '',
+        driver: settings.driver || '',
+        windowId: settings.windowId || '',
+        windowKind: settings.windowKind || '',
+        tag: settings.tag || '',
+      };
+    }
+
+    function formatAccountLabel(acc) {
+      const parts = [acc.displayName || acc.driver || 'Account'];
+      if (acc.email) parts.push(acc.email);
+      else if (acc.plan) parts.push(acc.plan);
+      return parts.join(' — ');
+    }
+
+    function formatWindowLabel(win) {
+      const pct = typeof win.remainingPercent === 'number' ? ` (${win.remainingPercent}%)` : '';
+      return `${win.label || win.id}${pct}`;
+    }
+
+    function computeAutoTag(acc, win) {
+      let prefix = '';
+      if (win && win.isThirdParty) {
+        prefix = '3P';
+      } else {
+        const d = String((acc && acc.driver) || '').toLowerCase();
+        if (d === 'antigravity') prefix = 'AG';
+        else if (d === 'codex') prefix = 'CDX';
+        else if (d === 'claude') prefix = 'CLD';
+        else if (d === 'gemini') prefix = 'GEM';
+        else if (d) prefix = d.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase();
+      }
+      let suffix = '';
+      const k = win && win.kind;
+      if (k === 'session') suffix = '5H';
+      else if (k === 'weekly') suffix = '7D';
+      else if (k === 'monthly') suffix = 'MO';
+      else if (win && win.id) suffix = String(win.id).slice(0, 3).toUpperCase();
+      return [prefix, suffix].filter(Boolean).join(' ') || 'Auto';
+    }
+
+    function findSelectedAccount(eff) {
+      if (eff.accountId) {
+        return accounts.find((a) => a.id === eff.accountId) || null;
+      }
+      if (eff.driver) {
+        return accounts.find((a) => a.driver === eff.driver) || null;
+      }
+      return accounts.find((a) => a.driver === 'antigravity') || accounts[0] || null;
+    }
+
+    function findSelectedWindow(acc, eff) {
+      const wins = (acc && Array.isArray(acc.windows)) ? acc.windows : [];
+      if (!wins.length) return null;
+      if (eff.windowId) {
+        return wins.find((w) => w.id === eff.windowId) || null;
+      }
+      if (eff.windowKind) {
+        if (acc.driver === 'antigravity' && (eff.windowKind === 'session' || eff.windowKind === 'weekly')) {
+          const primary = wins.find((w) => !w.isThirdParty && w.kind === eff.windowKind);
+          if (primary) return primary;
+        }
+        return wins.find((w) => w.kind === eff.windowKind) || null;
+      }
+      return wins[0];
+    }
+
+    function renderWindowOptions(acc, eff) {
+      windowSelect.innerHTML = '';
+      const wins = (acc && Array.isArray(acc.windows)) ? acc.windows : [];
+      if (!wins.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = acc ? 'No limits reported' : 'Select an account';
+        windowSelect.appendChild(opt);
+        tagInput.placeholder = 'Auto';
+        return null;
+      }
+
+      for (const win of wins) {
+        const opt = document.createElement('option');
+        opt.value = win.id;
+        opt.textContent = formatWindowLabel(win);
+        windowSelect.appendChild(opt);
+      }
+
+      const selectedWin = findSelectedWindow(acc, eff) || wins[0];
+      windowSelect.value = selectedWin.id;
+      tagInput.placeholder = `Auto (${computeAutoTag(acc, selectedWin)})`;
+      return selectedWin;
+    }
+
+    function renderForm() {
+      const eff = effectiveSettings();
+      accountSelect.innerHTML = '';
+
+      if (!accounts.length) {
+        const opt = document.createElement('option');
+        opt.value = eff.accountId || '';
+        opt.textContent = eff.accountId ? `Saved: ${eff.accountId}` : 'No accounts found';
+        accountSelect.appendChild(opt);
+        renderWindowOptions(null, eff);
+        tagInput.value = eff.tag || '';
+        return;
+      }
+
+      for (const acc of accounts) {
+        const opt = document.createElement('option');
+        opt.value = acc.id;
+        opt.textContent = formatAccountLabel(acc);
+        accountSelect.appendChild(opt);
+      }
+
+      const selectedAcc = findSelectedAccount(eff);
+      if (eff.accountId && !selectedAcc) {
+        const missing = document.createElement('option');
+        missing.value = eff.accountId;
+        missing.textContent = `Unavailable: ${eff.accountId}`;
+        accountSelect.insertBefore(missing, accountSelect.firstChild);
+        accountSelect.value = eff.accountId;
+        renderWindowOptions(null, eff);
+      } else if (selectedAcc) {
+        accountSelect.value = selectedAcc.id;
+        renderWindowOptions(selectedAcc, eff);
+      }
+
+      tagInput.value = eff.tag || '';
+    }
+
+    accountSelect.addEventListener('change', () => {
+      const selectedAcc = accounts.find((a) => a.id === accountSelect.value) || null;
+      const firstWin = selectedAcc && selectedAcc.windows && selectedAcc.windows[0]
+        ? selectedAcc.windows[0]
+        : null;
+      saveSettings({
+        accountId: selectedAcc ? selectedAcc.id : accountSelect.value,
+        driver: selectedAcc ? (selectedAcc.driver || '') : '',
+        windowId: firstWin ? firstWin.id : '',
+        windowKind: firstWin ? (firstWin.kind || '') : '',
+        tag: tagInput.value.trim(),
+      });
+      renderForm();
+    });
+
+    windowSelect.addEventListener('change', () => {
+      const selectedAcc = accounts.find((a) => a.id === accountSelect.value) || null;
+      const selectedWin = selectedAcc && selectedAcc.windows
+        ? selectedAcc.windows.find((w) => w.id === windowSelect.value) || null
+        : null;
+      saveSettings({
+        accountId: selectedAcc ? selectedAcc.id : accountSelect.value,
+        driver: selectedAcc ? (selectedAcc.driver || '') : '',
+        windowId: selectedWin ? selectedWin.id : windowSelect.value,
+        windowKind: selectedWin ? (selectedWin.kind || '') : '',
+        tag: tagInput.value.trim(),
+      });
+      if (selectedAcc && selectedWin) {
+        tagInput.placeholder = `Auto (${computeAutoTag(selectedAcc, selectedWin)})`;
+      }
+    });
+
+    tagInput.addEventListener('input', () => {
+      const eff = effectiveSettings();
+      const selectedAcc = findSelectedAccount(eff);
+      const selectedWin = findSelectedWindow(selectedAcc, eff);
+      saveSettings({
+        accountId: selectedAcc ? selectedAcc.id : eff.accountId,
+        driver: selectedAcc ? (selectedAcc.driver || '') : eff.driver,
+        windowId: selectedWin ? selectedWin.id : eff.windowId,
+        windowKind: selectedWin ? (selectedWin.kind || '') : eff.windowKind,
+        tag: tagInput.value.trim(),
+      });
+    });
+
+    refreshBtn.addEventListener('click', () => {
+      setStatus('Refreshing from T3 Code…');
+      sendToPlugin({ type: 'getQuotaOptions', refresh: true });
+    });
+
+    function connectElgatoStreamDeckSocket(inPort, inPropertyInspectorUUID, inRegisterEvent, _inInfo, inActionInfo) {
+      piUUID = inPropertyInspectorUUID;
+      try {
+        const info = JSON.parse(inActionInfo || '{}');
+        actionUUID = info.action || '';
+        settings = (info.payload && info.payload.settings) || {};
+      } catch {
+        settings = {};
+      }
+
+      websocket = new WebSocket(`ws://127.0.0.1:${inPort}`);
+
+      websocket.onopen = () => {
+        send({ event: inRegisterEvent, uuid: piUUID });
+        sendToPlugin({ type: 'getQuotaOptions', refresh: false });
+      };
+
+      websocket.onmessage = (evt) => {
+        let msg;
+        try {
+          msg = JSON.parse(evt.data);
+        } catch {
+          return;
+        }
+
+        if (msg.event === 'didReceiveSettings') {
+          settings = (msg.payload && msg.payload.settings) || {};
+          renderForm();
+          return;
+        }
+
+        if (msg.event === 'sendToPropertyInspector' && msg.payload && msg.payload.type === 'quotaOptions') {
+          accounts = Array.isArray(msg.payload.accounts) ? msg.payload.accounts : [];
+          if (msg.payload.defaults) defaults = msg.payload.defaults;
+          renderForm();
+          if (!msg.payload.online) {
+            setStatus('T3 Code offline or unreachable.', true);
+          } else {
+            const winCount = accounts.reduce((sum, a) => sum + ((a.windows && a.windows.length) || 0), 0);
+            setStatus(`${accounts.length} account(s), ${winCount} limit window(s) found.`);
+          }
+        }
+      };
+    }
+  </script>
+</body>
+</html>

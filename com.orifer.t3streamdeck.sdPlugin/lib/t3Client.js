@@ -61,36 +61,177 @@ function normalizeQuotaWindow(win) {
   return {
     id: win.id || win.kind || 'unknown',
     kind: win.kind || null,
-    label: win.label || (win.kind === 'weekly' ? 'Weekly' : 'Session'),
+    label: win.label || (win.kind === 'weekly' ? 'Weekly' : win.kind === 'monthly' ? 'Monthly' : 'Session'),
     remainingPercent: Math.max(0, Math.min(100, Math.round(rawRemaining))),
     usedPercent: typeof win.usedPercent === 'number' ? win.usedPercent : null,
     resetsAt: win.resetsAt || null,
     windowDurationMins: typeof win.windowDurationMins === 'number' ? win.windowDurationMins : null,
+    isThirdParty: isThirdPartyWindow(win),
   };
 }
 
+function normalizeQuotaAccount(acc) {
+  if (!acc || typeof acc !== 'object') return null;
+  const rawWindows = Array.isArray(acc?.limits?.windows) ? acc.limits.windows : [];
+  const windows = rawWindows.map(normalizeQuotaWindow).filter(Boolean);
+  return {
+    id: acc.id || acc.driver || acc.displayName || 'unknown',
+    driver: acc.driver || null,
+    displayName: acc.displayName || acc.driver || 'Account',
+    email: acc.email || null,
+    plan: acc.plan || null,
+    checkedAt: acc?.limits?.checkedAt || null,
+    windows,
+  };
+}
+
+function formatWindowShortTag(win, fallbackKind = null) {
+  const kind = win?.kind || fallbackKind;
+  if (kind === 'session') return '5H';
+  if (kind === 'weekly') return '7D';
+  if (kind === 'monthly') return 'MO';
+
+  const mins = win?.windowDurationMins;
+  if (typeof mins === 'number' && mins > 0) {
+    if (mins % 10080 === 0) return `${mins / 10080}W`;
+    if (mins % 1440 === 0) return `${mins / 1440}D`;
+    if (mins % 60 === 0) return `${mins / 60}H`;
+    return `${mins}M`;
+  }
+
+  const id = String(win?.id || '').toLowerCase();
+  if (id.includes('5h') || id.includes('session')) return '5H';
+  if (id.includes('week') || id.includes('7d')) return '7D';
+  if (id.includes('month')) return 'MO';
+  return id ? id.slice(0, 3).toUpperCase() : 'QUO';
+}
+
+function formatProviderShortPrefix(account, win, fallbackDriver = null) {
+  if (win?.isThirdParty || (win && isThirdPartyWindow(win))) return '3P';
+  const driver = String(account?.driver || fallbackDriver || '').toLowerCase();
+  if (driver === 'antigravity') return 'AG';
+  if (driver === 'codex') return 'CDX';
+  if (driver === 'claude') return 'CLD';
+  if (driver === 'gemini') return 'GEM';
+  if (driver) return driver.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase();
+  const name = String(account?.displayName || '').replace(/[^a-z0-9]/gi, '');
+  return name ? name.slice(0, 3).toUpperCase() : '';
+}
+
+function buildQuotaTag({ account = null, win = null, settings = {} } = {}) {
+  const custom = typeof settings?.tag === 'string' ? settings.tag.trim() : '';
+  if (custom) return custom.slice(0, 8).toUpperCase();
+
+  const prefix = formatProviderShortPrefix(account, win, settings?.driver);
+  const suffix = formatWindowShortTag(win, settings?.windowKind);
+  if (prefix && suffix) return `${prefix} ${suffix}`.slice(0, 8);
+  return (suffix || prefix || 'QUO').slice(0, 8);
+}
+
+function matchWindowInAccount(account, { windowId = '', windowKind = '' } = {}) {
+  const windows = Array.isArray(account?.windows) ? account.windows : [];
+  if (windows.length === 0) return null;
+
+  if (windowId) {
+    return windows.find((w) => w.id === windowId) || null;
+  }
+
+  if (windowKind) {
+    if (account?.driver === 'antigravity' && (windowKind === 'session' || windowKind === 'weekly')) {
+      const primary = windows.find((w) => !w.isThirdParty && w.kind === windowKind);
+      if (primary) return primary;
+    }
+    return windows.find((w) => w.kind === windowKind) || null;
+  }
+
+  return windows.find((w) => !w.isThirdParty) || windows[0] || null;
+}
+
+function resolveQuotaSelection(quotaState, settings = {}) {
+  const accounts = Array.isArray(quotaState?.accounts) ? quotaState.accounts : [];
+  const accountId = typeof settings?.accountId === 'string' ? settings.accountId.trim() : '';
+  const driver = typeof settings?.driver === 'string' ? settings.driver.trim() : '';
+  const windowId = typeof settings?.windowId === 'string' ? settings.windowId.trim() : '';
+  const windowKind = typeof settings?.windowKind === 'string' ? settings.windowKind.trim() : '';
+
+  let account = null;
+  if (accountId) {
+    account = accounts.find((acc) => acc.id === accountId) || null;
+  } else if (driver) {
+    const candidates = accounts.filter((acc) => acc.driver === driver);
+    account =
+      candidates.find((acc) => Boolean(matchWindowInAccount(acc, { windowId, windowKind }))) ||
+      candidates[0] ||
+      null;
+  } else {
+    account =
+      accounts.find((acc) => acc.driver === 'antigravity') ||
+      accounts.find((acc) => Array.isArray(acc.windows) && acc.windows.length > 0) ||
+      accounts[0] ||
+      null;
+  }
+
+  const win = account ? matchWindowInAccount(account, { windowId, windowKind }) : null;
+  const tag = buildQuotaTag({ account, win, settings });
+
+  return { account, window: win, tag };
+}
+
 function parseQuotaLimits(raw) {
-  const account = Array.isArray(raw?.accounts) ? raw.accounts[0] : null;
-  const windows = Array.isArray(account?.limits?.windows) ? account.limits.windows : [];
-  const primaryWindows = windows.filter((w) => !isThirdPartyWindow(w));
+  const rawAccounts = Array.isArray(raw?.accounts) ? raw.accounts : [];
+  const accounts = rawAccounts.map(normalizeQuotaAccount).filter(Boolean);
 
-  const sessionRaw =
-    primaryWindows.find((w) => w.id === 'gemini-5h') ||
-    primaryWindows.find((w) => w.kind === 'session') ||
+  const antigravitySelection = resolveQuotaSelection(
+    { accounts },
+    { driver: 'antigravity', windowKind: 'session' }
+  );
+  const antigravityWeeklySelection = resolveQuotaSelection(
+    { accounts },
+    { driver: 'antigravity', windowKind: 'weekly' }
+  );
+
+  const antigravityAccount = antigravitySelection.account;
+  const agWindows = antigravityAccount?.windows || [];
+  const threePSession =
+    agWindows.find((w) => w.id === '3p-5h') ||
+    agWindows.find((w) => w.isThirdParty && w.kind === 'session') ||
+    null;
+  const threePWeekly =
+    agWindows.find((w) => w.id === '3p-weekly') ||
+    agWindows.find((w) => w.isThirdParty && w.kind === 'weekly') ||
     null;
 
-  const weeklyRaw =
-    primaryWindows.find((w) => w.id === 'gemini-weekly') ||
-    primaryWindows.find((w) => w.kind === 'weekly') ||
-    null;
+  const codexAccount = accounts.find((acc) => acc.driver === 'codex') || null;
+  const codexWindows = codexAccount?.windows || [];
+  const codexSession = codexWindows.find((w) => w.kind === 'session') || null;
+  const codexWeekly = codexWindows.find((w) => w.kind === 'weekly') || null;
+  const codexMonthly = codexWindows.find((w) => w.kind === 'monthly') || null;
+
+  const primaryAccount = antigravityAccount || codexAccount || accounts[0] || null;
 
   return {
     online: true,
     cached: Boolean(raw?.cached),
     readAt: raw?.readAt || null,
-    checkedAt: account?.limits?.checkedAt || raw?.readAt || null,
-    session: normalizeQuotaWindow(sessionRaw),
-    weekly: normalizeQuotaWindow(weeklyRaw),
+    checkedAt: primaryAccount?.checkedAt || raw?.readAt || null,
+    accounts,
+    session: antigravitySelection.window,
+    weekly: antigravityWeeklySelection.window,
+    providers: {
+      antigravity: {
+        session: antigravitySelection.window,
+        weekly: antigravityWeeklySelection.window,
+      },
+      threeP: {
+        session: threePSession,
+        weekly: threePWeekly,
+      },
+      codex: {
+        session: codexSession,
+        weekly: codexWeekly,
+        monthly: codexMonthly,
+      },
+    },
   };
 }
 
@@ -424,6 +565,8 @@ module.exports = {
   discoverT3Projects,
   // Pure helpers exported for unit testing & renderers
   parseQuotaLimits,
+  resolveQuotaSelection,
+  buildQuotaTag,
   classifyThreads,
   formatResetCountdown,
   isThirdPartyWindow,
