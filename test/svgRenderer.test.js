@@ -6,6 +6,8 @@ const {
   quotaColor,
   wrapTitle,
   renderQuotaKey,
+  renderDoubleQuotaKey,
+  renderStyledQuotaKey,
   renderAttentionKey,
   renderWorkingKey,
   renderIdleKey,
@@ -26,11 +28,12 @@ test('quotaColor maps thresholds to emerald, amber, red, and dim', () => {
   assert.equal(quotaColor(null), COLORS.textDim);
 });
 
-test('renderQuotaKey renders minimal 7px ring, bold number, reset peek, and offline dot', () => {
+test('renderQuotaKey renders an enlarged classic ring, bold number, reset peek, and offline dot', () => {
   const normal = decodeSvg(renderQuotaKey({ tag: '5H', percent: 88, resetsIn: '3h51m' }));
   assert.ok(normal.includes('>88<'));
   assert.ok(normal.includes('5H'));
-  assert.ok(normal.includes('stroke-width="7"'));
+  assert.match(normal, / A 62 62 [^"]*" fill="none" stroke="[^"]*" stroke-width="7"/);
+  assert.match(normal, /font-size="54"[^>]*>88</);
   assert.ok(normal.includes(COLORS.emerald));
 
   const peek = decodeSvg(renderQuotaKey({ tag: '7D', percent: 35, resetsIn: '6d12h', showReset: true }));
@@ -40,7 +43,21 @@ test('renderQuotaKey renders minimal 7px ring, bold number, reset peek, and offl
 
   const offline = decodeSvg(renderQuotaKey({ tag: '5H', percent: 88, online: false }));
   assert.ok(offline.includes('--'));
-  assert.ok(offline.includes('cx="118" cy="26"'));
+  assert.ok(offline.includes('cx="127" cy="16"'));
+});
+
+test('quota captions keep their height and fit long account labels inside the key', () => {
+  const longTag = 'WWWWWWWWWWWWWWWW';
+  const shortLabel = decodeSvg(renderQuotaKey({ tag: 'AG 5H', percent: 100 }));
+  assert.match(shortLabel, /font-size="14"[^>]*>AG 5H</);
+  const gauges = [
+    renderQuotaKey({ tag: longTag, percent: 100 }),
+    renderStyledQuotaKey({ tag: longTag, layout: 'bars', percent: 100 }),
+    renderDoubleQuotaKey({ tag: longTag, layout: 'rings', session: { percent: 100 } }),
+  ];
+  for (const gauge of gauges) {
+    assert.match(decodeSvg(gauge), /font-size="14"[^>]*textLength="\d+"[^>]*>WWWWWWWWWWWWWWWW</);
+  }
 });
 
 test('renderAttentionKey shows calm clear check, solid amber wait card, and solid crimson error card', () => {

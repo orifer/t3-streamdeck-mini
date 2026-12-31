@@ -85,9 +85,10 @@
   <div class="row" id="layoutRow" hidden>
     <label for="layoutSelect">Layout</label>
     <select id="layoutSelect">
-      <option value="single">Single gauge</option>
-      <option value="bars">Double gauge ? Stacked bars</option>
-      <option value="rings">Double gauge ? Concentric rings</option>
+      <option value="single">Classic gauge</option>
+      <option value="bars">Stacked bars</option>
+      <option value="rings">Concentric rings</option>
+      <option value="large">Large numbers</option>
     </select>
   </div>
 
@@ -278,7 +279,7 @@
     }
 
     function currentLayout() {
-      return supportsDouble && (settings.layout === 'bars' || settings.layout === 'rings') ? settings.layout : 'single';
+      return supportsDouble && ['bars', 'rings', 'large'].includes(settings.layout) ? settings.layout : 'single';
     }
 
     function preferredPair(acc, win) {
@@ -300,7 +301,7 @@
       if (!showPair) {
         renderWindowOptions(acc, eff);
         if (acc && layout !== 'single') {
-          pairHelp.textContent = 'This account has no 5H and 7D pair. Showing a single limit.';
+          pairHelp.textContent = 'This account has no 5H and 7D pair. The layout applies to the selected limit.';
           pairHelp.hidden = false;
         }
         return;
@@ -310,7 +311,7 @@
       for (const pair of pairs) {
         const option = document.createElement('option');
         option.value = pair.id;
-        option.textContent = `${pair.label} ? 5H + 7D`;
+        option.textContent = `${pair.label} - 5H + 7D`;
         pairSelect.appendChild(option);
       }
 

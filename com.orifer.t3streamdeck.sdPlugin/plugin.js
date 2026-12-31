@@ -13,6 +13,7 @@ const {
 const {
   renderQuotaKey,
   renderDoubleQuotaKey,
+  renderStyledQuotaKey,
   renderQuotaPaceKey,
   renderAttentionKey,
   renderWorkingKey,
@@ -66,7 +67,7 @@ function getEffectiveQuotaSettings(action, rawSettings = {}) {
       (s.windowKind && String(s.windowKind).trim())
   );
 
-  const layout = s.layout === 'bars' || s.layout === 'rings' ? s.layout : 'single';
+  const layout = ['bars', 'rings', 'large'].includes(s.layout) ? s.layout : 'single';
   const doubleGroup = typeof s.doubleGroup === 'string' ? s.doubleGroup : '';
 
   if (!hasExplicitTarget) {
@@ -174,18 +175,17 @@ function createPluginController({
         }));
       }
 
-      const resetsIn = formatResetCountdown(win?.resetsAt, now);
-      return sendImage(
-        context,
-        renderQuotaKey({
-          tag,
-          percent: win ? win.remainingPercent : null,
-          resetsIn,
-          showReset,
-          online,
-          syncing,
-        })
-      );
+      const options = {
+        tag,
+        percent: win?.remainingPercent,
+        resetsIn: formatResetCountdown(win?.resetsAt, now),
+        showReset,
+        online,
+        syncing,
+      };
+      return sendImage(context, effective.layout === 'single'
+        ? renderQuotaKey(options)
+        : renderStyledQuotaKey({ ...options, layout: effective.layout }));
     }
 
     if (action === ACTIONS.ATTENTION) {
