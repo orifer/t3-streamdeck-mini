@@ -307,6 +307,46 @@ function renderQuotaPaceKey({
 </svg>`);
 }
 
+function renderSessionStatusKey({ help = 0, review = 0, run = 0, hasFailed = false, online = true } = {}) {
+  const groups = [
+    {
+      name: 'HELP',
+      title: hasFailed ? 'NEEDS HELP' : 'NEEDS INPUT',
+      count: help,
+      color: hasFailed ? COLORS.redPulse : COLORS.amberPulse,
+      panel: hasFailed ? '#341B21' : '#322611',
+    },
+    { name: 'REVIEW', title: 'READY TO REVIEW', count: review, color: COLORS.emerald, panel: '#132E21' },
+    { name: 'RUN', title: 'RUNNING', count: run, color: COLORS.cyan, panel: '#0F2937' },
+  ];
+  const priority = online ? groups.find(({ count }) => count > 0) : null;
+  const title = priority ? priority.title : online ? 'ALL CLEAR' : 'OFFLINE';
+  const accent = priority ? priority.color : online ? COLORS.emerald : COLORS.redPulse;
+  const countText = priority ? (priority.count > 99 ? '99+' : String(priority.count)) : '--';
+  const mainContent = online && !priority
+    ? `<path d="M 54 53 l12 12 24 -26" fill="none" stroke="${accent}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`
+    : `<text x="72" y="65" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="${countText.length > 2 ? 43 : 59}" font-weight="800" fill="${COLORS.textPrimary}">${countText}</text>`;
+
+  const footer = [groups[0], groups[2], groups[1]].filter((group) => group !== priority).slice(-2);
+  const footerCards = footer.map(({ name, color, count }, index) => {
+    const x = 8 + index * 65;
+    const value = online ? (count > 99 ? '99+' : String(count)) : '--';
+    const active = online && count > 0;
+    return `
+  <rect x="${x}" y="101" width="63" height="35" rx="8" fill="#161F2D"/>
+  <text x="${x + 5}" y="123" font-family="${FONT_FAMILY}" font-size="${name === 'REVIEW' ? 9 : 12}" font-weight="700" fill="${active ? color : COLORS.textSecondary}">${name}</text>
+  <text x="${x + 58}" y="125" text-anchor="end" font-family="${FONT_FAMILY}" font-size="${value.length > 2 ? 14 : 21}" font-weight="700" fill="${active ? COLORS.textPrimary : COLORS.textSecondary}">${value}</text>`;
+  }).join('');
+
+  return toDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>
+  <rect x="8" y="8" width="128" height="88" rx="13" fill="${priority?.panel || '#161F2D'}"/>
+  ${mainContent}
+  <text x="72" y="84" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="${title.length > 12 ? 13 : 16}" font-weight="700" fill="${accent}">${title}</text>
+  ${footerCards}
+</svg>`);
+}
+
 function renderAttentionKey({ count = 0, hasFailed = false, pulse = false, online = true } = {}) {
   if (!online) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
@@ -494,6 +534,7 @@ module.exports = {
   renderStyledQuotaKey,
   renderQuotaPaceKey,
   renderAttentionKey,
+  renderSessionStatusKey,
   renderWorkingKey,
   renderIdleKey,
   renderSpotlightKey,

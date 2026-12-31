@@ -389,6 +389,7 @@ function classifyThreads(rawThreads, nowMs = Date.now()) {
   working.sort(byNewest);
   idle.sort(byNewest);
 
+  const review = idle.filter((thread) => thread.status === 'completed');
   const priorityQueue = [...attention, ...working, ...idle];
   const failedCount = attention.filter((t) => t.attentionReason === 'failed').length;
   const waitingCount = attention.length - failedCount;
@@ -397,6 +398,7 @@ function classifyThreads(rawThreads, nowMs = Date.now()) {
     attention,
     working,
     idle,
+    review,
     priorityQueue,
     hasFailed: failedCount > 0,
     counts: {
@@ -612,7 +614,29 @@ function openT3App(projectPath) {
   spawnT3(args, {}, () => {});
 }
 
+function getThreadAppUrl(thread) {
+  try {
+    const link = new URL(thread?.link);
+    if (link.origin !== 'https://app.t3.codes') return null;
+    const match = /^\/threads\/([^/]+)\/([^/]+)\/?$/.exec(link.pathname);
+    if (!match) return null;
+    const environmentId = decodeURIComponent(match[1]);
+    const threadId = decodeURIComponent(match[2]);
+    if (threadId !== thread?.threadId || !/^[a-z0-9-]+$/i.test(environmentId)) return null;
+    return `t3code://threads/${environmentId}/${encodeURIComponent(threadId)}`;
+  } catch {
+    return null;
+  }
+}
+
 function openThread(thread) {
+  const threadUrl = getThreadAppUrl(thread);
+  if (process.platform === 'win32' && threadUrl) {
+    execFile('rundll32.exe', ['url.dll,FileProtocolHandler', threadUrl], { windowsHide: true }, (error) => {
+      if (error) openT3App(thread.projectPath);
+    });
+    return;
+  }
   if (thread?.projectPath && fs.existsSync(thread.projectPath)) {
     openT3App(thread.projectPath);
     return;
@@ -625,6 +649,7 @@ module.exports = {
   fetchQuota,
   fetchSessions,
   openThread,
+  getThreadAppUrl,
   openT3App,
   loadConfiguredProjects,
   discoverT3Projects,
