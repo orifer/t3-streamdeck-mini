@@ -5,6 +5,7 @@ const {
   renderDoubleQuotaKey,
   renderStyledQuotaKey,
   renderAttentionKey,
+  renderSessionStatusKey,
   renderWorkingKey,
   renderIdleKey,
   renderSpotlightKey,
@@ -19,6 +20,17 @@ const doubleQuota = {
 const monthlyQuota = { tag: 'CDX MO', percent: 49, resetsIn: '2d4h' };
 
 const scenarios = [
+  {
+    name: 'Session Status priority card',
+    keys: [
+      renderSessionStatusKey({ help: 1, run: 3, review: 2 }),
+      renderSessionStatusKey({ run: 1, review: 1 }),
+      renderSessionStatusKey({ run: 3 }),
+      renderSessionStatusKey(),
+      renderSessionStatusKey({ help: 2, review: 1, hasFailed: true }),
+      renderSessionStatusKey({ online: false }),
+    ],
+  },
   {
     name: 'Monthly quota layouts',
     keys: [

@@ -5,7 +5,7 @@ const path = require('path');
 const vm = require('node:vm');
 
 const { ACTIONS, createPluginController } = require('../com.orifer.t3streamdeck.sdPlugin/plugin');
-const { parseQuotaLimits } = require('../com.orifer.t3streamdeck.sdPlugin/lib/t3Client');
+const { classifyThreads, getThreadAppUrl, parseQuotaLimits } = require('../com.orifer.t3streamdeck.sdPlugin/lib/t3Client');
 
 test('manifest.json defines the configurable Quota Gauge, legacy hidden quota keys, and session actions', () => {
   const manifestPath = path.join(__dirname, '..', 'com.orifer.t3streamdeck.sdPlugin', 'manifest.json');
@@ -18,13 +18,14 @@ test('manifest.json defines the configurable Quota Gauge, legacy hidden quota ke
     ACTIONS.QUOTA_PACE,
     ACTIONS.QUOTA_SESSION,
     ACTIONS.QUOTA_WEEKLY,
+    ACTIONS.SESSION_STATUS,
     ACTIONS.ATTENTION,
     ACTIONS.WORKING,
     ACTIONS.IDLE,
     ACTIONS.SPOTLIGHT,
   ]);
   const hiddenUuids = manifest.Actions.filter((a) => a.VisibleInActionsList === false).map((a) => a.UUID);
-  assert.deepEqual(hiddenUuids, [ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY]);
+  assert.deepEqual(hiddenUuids, [ACTIONS.QUOTA_SESSION, ACTIONS.QUOTA_WEEKLY, ACTIONS.ATTENTION]);
 });
 
 test('quota press triggers immediate refresh and temporary reset-countdown peek', async () => {
@@ -384,6 +385,62 @@ test('Quota Pace uses fresh samples for the selected Claude quota and peeks at i
   now += 15 * 60_000;
   await ctrl.pollQuota();
   assert.match(key, />STALE DATA</);
+});
+
+test('Session Status opens and cycles review threads before running threads, while help takes priority', async () => {
+  const running = { threadId: 'running', status: 'running' };
+  const draft = { threadId: 'draft', status: 'idle' };
+  const earlier = { threadId: 'earlier', status: 'completed', link: 'https://app.t3.codes/threads/local-env/earlier', updatedAt: '2026-12-27T22:00:00Z' };
+  const recent = { threadId: 'recent', status: 'completed', link: 'https://app.t3.codes/threads/local-env/recent', updatedAt: '2026-12-27T23:00:00Z' };
+  const settled = { threadId: 'settled', status: 'completed', settled: true };
+  let threads = [running, draft, earlier, recent, settled];
+  let image;
+  let offline = false;
+  const opened = [];
+  const ctrl = createPluginController({
+    sendImage: (_context, uri) => { image = decodeURIComponent(uri); },
+    fetchSessionsFn: async () => {
+      if (offline) throw new Error('Offline');
+      return classifyThreads(threads);
+    },
+    openThreadFn: (thread) => opened.push(getThreadAppUrl(thread) || thread.threadId),
+  });
+  const button = { action: ACTIONS.SESSION_STATUS, context: 'status' };
+  const tap = () => ctrl.handleMessage({ event: 'keyDown', ...button });
+  ctrl.handleMessage({ event: 'willAppear', ...button });
+  await ctrl.pollSessions();
+
+  assert.match(image, />2<.*>READY TO REVIEW<.*>RUN<.*>1</s);
+  tap();
+  tap();
+  assert.deepEqual(opened, ['t3code://threads/local-env/recent', 't3code://threads/local-env/earlier']);
+  await ctrl.pollSessions();
+  assert.match(image, />2<.*>READY TO REVIEW</s);
+
+  threads.push({ threadId: 'waiting', status: 'waiting' }, { threadId: 'failed', status: 'failed' });
+  await ctrl.pollSessions();
+  assert.match(image, />2<.*fill="#F87171">NEEDS HELP</s);
+  tap();
+  assert.equal(opened.at(-1), 'failed');
+
+  threads = [running, draft, settled];
+  await ctrl.pollSessions();
+  assert.match(image, />1<.*>RUNNING</s);
+  tap();
+  assert.equal(opened.at(-1), 'running');
+
+  threads = [draft, settled];
+  await ctrl.pollSessions();
+  assert.match(image, />ALL CLEAR</);
+  tap();
+  assert.equal(opened.length, 4);
+  await Promise.resolve();
+
+  offline = true;
+  await ctrl.pollSessions();
+  assert.match(image, />OFFLINE</);
+  tap();
+  assert.equal(opened.length, 4);
 });
 
 test('attention tap cycles waiting threads and spotlight supports short tap (open) vs long press (cycle)', async () => {
