@@ -138,12 +138,17 @@ function matchWindowInAccount(account, { windowId = '', windowKind = '' } = {}) 
 
   if (windowKind) {
     if (account?.driver === 'antigravity' && (windowKind === 'session' || windowKind === 'weekly')) {
-      const primary = windows.find((w) => !w.isThirdParty && w.kind === windowKind);
-      if (primary) return primary;
+      const primaryId = windowKind === 'session' ? 'gemini-5h' : 'gemini-weekly';
+      return windows.find((w) => !w.isThirdParty && w.id === primaryId) ||
+        windows.find((w) => !w.isThirdParty && w.kind === windowKind) || null;
     }
     return windows.find((w) => w.kind === windowKind) || null;
   }
 
+  if (account.driver === 'antigravity') {
+    const session = matchWindowInAccount(account, { windowKind: 'session' });
+    if (session) return session;
+  }
   return windows.find((w) => !w.isThirdParty) || windows[0] || null;
 }
 
@@ -165,8 +170,8 @@ function resolveQuotaSelection(quotaState, settings = {}) {
       null;
   } else {
     account =
-      accounts.find((acc) => acc.driver === 'antigravity') ||
-      accounts.find((acc) => Array.isArray(acc.windows) && acc.windows.length > 0) ||
+      accounts.find((acc) => acc.driver === 'antigravity' && matchWindowInAccount(acc, { windowId, windowKind })) ||
+      accounts.find((acc) => matchWindowInAccount(acc, { windowId, windowKind })) ||
       accounts[0] ||
       null;
   }

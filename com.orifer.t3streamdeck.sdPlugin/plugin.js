@@ -6,7 +6,6 @@ const {
   openT3App,
   formatResetCountdown,
   resolveQuotaSelection,
-  buildQuotaTag,
 } = require('./lib/t3Client');
 const {
   renderQuotaKey,
@@ -27,7 +26,7 @@ const ACTIONS = {
 };
 
 const QUOTA_DEFAULTS = {
-  [ACTIONS.QUOTA_GAUGE]: { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'session', tag: '' },
+  [ACTIONS.QUOTA_GAUGE]: { accountId: '', driver: '', windowId: '', windowKind: '', tag: '' },
   [ACTIONS.QUOTA_SESSION]: { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'session', tag: '' },
   [ACTIONS.QUOTA_WEEKLY]: { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'weekly', tag: '' },
 };
@@ -95,8 +94,6 @@ function createPluginController({
       online: false,
       readAt: null,
       accounts: [],
-      session: null,
-      weekly: null,
       syncing: false,
     },
     sessions: {
@@ -119,7 +116,7 @@ function createPluginController({
     workTick: 0,
   };
 
-  let quotaInFlight = false;
+  let quotaInFlight = null;
   let sessionsInFlight = false;
 
   function renderContext(context, entry) {
@@ -128,26 +125,13 @@ function createPluginController({
 
     if (QUOTA_ACTION_SET.has(action)) {
       const effective = getEffectiveQuotaSettings(action, settings);
-      let resolved;
-      if (Array.isArray(state.quota.accounts) && state.quota.accounts.length > 0) {
-        resolved = resolveQuotaSelection(state.quota, effective);
-      } else {
-        // Fallback for minimal mock data containing only { session, weekly }
-        const isWeekly = effective.windowKind === 'weekly' || effective.windowId === 'gemini-weekly';
-        const win = isWeekly ? state.quota.weekly : state.quota.session;
-        resolved = {
-          account: null,
-          window: win || null,
-          tag: buildQuotaTag({ win: win || null, settings: effective }),
-        };
-      }
-      const win = resolved.window;
+      const { window: win, tag } = resolveQuotaSelection(state.quota, effective);
       const showReset = now < (state.showResetUntil[context] || 0);
       const resetsIn = win?.resetsAt ? formatResetCountdown(win.resetsAt, now) : '';
       return sendImage(
         context,
         renderQuotaKey({
-          tag: resolved.tag,
+          tag,
           percent: win ? win.remainingPercent : null,
           resetsIn,
           showReset,
@@ -216,33 +200,43 @@ function createPluginController({
   }
 
   function sendQuotaOptions(action, context) {
+    const defaults = QUOTA_DEFAULTS[action];
+    const selection = resolveQuotaSelection(state.quota, defaults);
     sendToPI(action, context, {
       type: 'quotaOptions',
       online: state.quota.online,
       readAt: state.quota.readAt,
       accounts: state.quota.accounts,
-      defaults: QUOTA_DEFAULTS[action] || QUOTA_DEFAULTS[ACTIONS.QUOTA_GAUGE],
+      defaults: {
+        ...defaults,
+        accountId: selection.account?.id || '',
+        windowId: selection.window?.id || '',
+      },
     });
   }
 
-  async function pollQuota() {
-    if (quotaInFlight) return;
-    quotaInFlight = true;
+  function pollQuota() {
+    if (!quotaInFlight) {
+      quotaInFlight = refreshQuota().finally(() => {
+        quotaInFlight = null;
+      });
+    }
+    return quotaInFlight;
+  }
+
+  async function refreshQuota() {
     try {
       const res = await fetchQuotaFn();
       state.quota = {
         online: true,
         readAt: res.readAt || null,
         accounts: Array.isArray(res.accounts) ? res.accounts : [],
-        session: res.session || null,
-        weekly: res.weekly || null,
         syncing: false,
       };
     } catch {
       state.quota.online = false;
       state.quota.syncing = false;
     } finally {
-      quotaInFlight = false;
       renderAll(QUOTA_ACTION_SET);
     }
   }
@@ -362,9 +356,8 @@ function createPluginController({
 
     if (event === 'sendToPlugin' && QUOTA_ACTION_SET.has(action)) {
       if (payload?.type === 'getQuotaOptions') {
-        const shouldRefresh = Boolean(payload.refresh) || state.quota.accounts.length === 0;
-        if (shouldRefresh) {
-          Promise.resolve(pollQuota()).finally(() => sendQuotaOptions(action, context));
+        if (payload.refresh || quotaInFlight || state.quota.accounts.length === 0) {
+          pollQuota().then(() => sendQuotaOptions(action, context));
         } else {
           sendQuotaOptions(action, context);
         }

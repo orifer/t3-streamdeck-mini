@@ -102,7 +102,7 @@
     let actionUUID = '';
     let accounts = [];
     let settings = {};
-    let defaults = { accountId: '', driver: 'antigravity', windowId: '', windowKind: 'session', tag: '' };
+    let defaults = { accountId: '', driver: '', windowId: '', windowKind: '', tag: '' };
 
     const accountSelect = document.getElementById('accountSelect');
     const windowSelect = document.getElementById('windowSelect');
@@ -192,10 +192,12 @@
       if (eff.accountId) {
         return accounts.find((a) => a.id === eff.accountId) || null;
       }
-      if (eff.driver) {
-        return accounts.find((a) => a.driver === eff.driver) || null;
+      const candidates = eff.driver ? accounts.filter((a) => a.driver === eff.driver) : accounts;
+      if (!eff.driver) {
+        const antigravity = candidates.find((a) => a.driver === 'antigravity' && findSelectedWindow(a, eff));
+        if (antigravity) return antigravity;
       }
-      return accounts.find((a) => a.driver === 'antigravity') || accounts[0] || null;
+      return candidates.find((a) => findSelectedWindow(a, eff)) || candidates[0] || null;
     }
 
     function findSelectedWindow(acc, eff) {
@@ -206,12 +208,17 @@
       }
       if (eff.windowKind) {
         if (acc.driver === 'antigravity' && (eff.windowKind === 'session' || eff.windowKind === 'weekly')) {
-          const primary = wins.find((w) => !w.isThirdParty && w.kind === eff.windowKind);
-          if (primary) return primary;
+          const primaryId = eff.windowKind === 'session' ? 'gemini-5h' : 'gemini-weekly';
+          return wins.find((w) => !w.isThirdParty && w.id === primaryId) ||
+            wins.find((w) => !w.isThirdParty && w.kind === eff.windowKind) || null;
         }
         return wins.find((w) => w.kind === eff.windowKind) || null;
       }
-      return wins[0];
+      if (acc.driver === 'antigravity') {
+        const session = findSelectedWindow(acc, { windowKind: 'session' });
+        if (session) return session;
+      }
+      return wins.find((w) => !w.isThirdParty) || wins[0];
     }
 
     function renderWindowOptions(acc, eff) {
@@ -220,7 +227,8 @@
       if (!wins.length) {
         const opt = document.createElement('option');
         opt.value = '';
-        opt.textContent = acc ? 'No limits reported' : 'Select an account';
+        opt.textContent = !acc ? 'Select an account' :
+          eff.windowId ? 'Saved limit unavailable' : 'No limits reported';
         windowSelect.appendChild(opt);
         tagInput.placeholder = 'Auto';
         return null;
@@ -233,10 +241,16 @@
         windowSelect.appendChild(opt);
       }
 
-      const selectedWin = findSelectedWindow(acc, eff) || wins[0];
-      windowSelect.value = selectedWin.id;
-      tagInput.placeholder = `Auto (${computeAutoTag(acc, selectedWin)})`;
-      return selectedWin;
+      const selectedWin = findSelectedWindow(acc, eff);
+      if (!selectedWin) {
+        const missing = document.createElement('option');
+        missing.value = '';
+        missing.textContent = eff.windowId ? 'Saved limit unavailable' : 'Select a limit';
+        missing.disabled = true;
+        windowSelect.insertBefore(missing, windowSelect.firstChild);
+      }
+      windowSelect.value = selectedWin ? selectedWin.id : '';
+      tagInput.placeholder = selectedWin ? `Auto (${computeAutoTag(acc, selectedWin)})` : 'Auto';
     }
 
     function renderForm() {
@@ -271,6 +285,14 @@
       } else if (selectedAcc) {
         accountSelect.value = selectedAcc.id;
         renderWindowOptions(selectedAcc, eff);
+      } else {
+        const prompt = document.createElement('option');
+        prompt.value = '';
+        prompt.textContent = 'Select an account';
+        prompt.disabled = true;
+        accountSelect.insertBefore(prompt, accountSelect.firstChild);
+        accountSelect.value = '';
+        renderWindowOptions(null, eff);
       }
 
       tagInput.value = eff.tag || '';
@@ -278,9 +300,7 @@
 
     accountSelect.addEventListener('change', () => {
       const selectedAcc = accounts.find((a) => a.id === accountSelect.value) || null;
-      const firstWin = selectedAcc && selectedAcc.windows && selectedAcc.windows[0]
-        ? selectedAcc.windows[0]
-        : null;
+      const firstWin = findSelectedWindow(selectedAcc, {});
       saveSettings({
         accountId: selectedAcc ? selectedAcc.id : accountSelect.value,
         driver: selectedAcc ? (selectedAcc.driver || '') : '',
@@ -309,16 +329,7 @@
     });
 
     tagInput.addEventListener('input', () => {
-      const eff = effectiveSettings();
-      const selectedAcc = findSelectedAccount(eff);
-      const selectedWin = findSelectedWindow(selectedAcc, eff);
-      saveSettings({
-        accountId: selectedAcc ? selectedAcc.id : eff.accountId,
-        driver: selectedAcc ? (selectedAcc.driver || '') : eff.driver,
-        windowId: selectedWin ? selectedWin.id : eff.windowId,
-        windowKind: selectedWin ? (selectedWin.kind || '') : eff.windowKind,
-        tag: tagInput.value.trim(),
-      });
+      saveSettings({ ...settings, tag: tagInput.value.trim() });
     });
 
     refreshBtn.addEventListener('click', () => {

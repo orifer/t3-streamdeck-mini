@@ -2,8 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const vm = require('node:vm');
 
 const { ACTIONS, createPluginController } = require('../com.orifer.t3streamdeck.sdPlugin/plugin');
+const { parseQuotaLimits } = require('../com.orifer.t3streamdeck.sdPlugin/lib/t3Client');
 
 test('manifest.json defines the configurable Quota Gauge, legacy hidden quota keys, and session actions', () => {
   const manifestPath = path.join(__dirname, '..', 'com.orifer.t3streamdeck.sdPlugin', 'manifest.json');
@@ -35,11 +37,15 @@ test('quota press triggers immediate refresh and temporary reset-countdown peek'
     sendImage: (ctx, img) => rendered.set(ctx, decodeURIComponent(img)),
     fetchQuotaFn: async () => {
       quotaCalls += 1;
-      return {
-        online: true,
-        session: { remainingPercent: 88, resetsAt: '2026-12-28T01:51:00.000Z' },
-        weekly: { remainingPercent: 85, resetsAt: '2027-01-03T10:00:00.000Z' },
-      };
+      return parseQuotaLimits({
+        accounts: [{
+          id: 'ag',
+          driver: 'antigravity',
+          limits: {
+            windows: [{ id: 'gemini-5h', kind: 'session', remainingPercent: 88, resetsAt: '2026-12-28T01:51:00.000Z' }],
+          },
+        }],
+      });
     },
     fetchSessionsFn: async () => {
       sessionCalls += 1;
@@ -74,6 +80,135 @@ test('quota press triggers immediate refresh and temporary reset-countdown peek'
   now += 3500;
   timers[0]();
   assert.ok(rendered.get('ctx-5h').includes('>88<'));
+});
+
+test('quota inspectors wait for an in-flight poll and a new gauge selects an available Codex limit', async () => {
+  const quota = parseQuotaLimits({
+    accounts: [{
+      id: 'codex-personal',
+      driver: 'codex',
+      limits: { windows: [{ id: 'individual', kind: 'monthly', remainingPercent: 50 }] },
+    }],
+  });
+  const rendered = new Map();
+  const responses = [];
+  let finishFetch;
+  let quotaCalls = 0;
+  const ctrl = createPluginController({
+    sendImage: (context, img) => rendered.set(context, decodeURIComponent(img)),
+    sendToPI: (_action, context, payload) => responses.push({ context, payload }),
+    fetchQuotaFn: () => {
+      quotaCalls += 1;
+      return new Promise((resolve) => { finishFetch = resolve; });
+    },
+  });
+  const action = ACTIONS.QUOTA_GAUGE;
+  ctrl.handleMessage({ event: 'willAppear', action, context: 'key' });
+  const pending = ctrl.pollQuota();
+  ctrl.handleMessage({ event: 'sendToPlugin', action, context: 'open', payload: { type: 'getQuotaOptions' } });
+  ctrl.handleMessage({
+    event: 'sendToPlugin', action, context: 'refresh', payload: { type: 'getQuotaOptions', refresh: true },
+  });
+  await Promise.resolve();
+  assert.equal(quotaCalls, 1);
+  assert.deepEqual(responses, []);
+
+  finishFetch(quota);
+  await pending;
+  assert.match(rendered.get('key'), />50</);
+  assert.match(rendered.get('key'), />CDX MO</);
+  assert.deepEqual(responses.map(({ context }) => context), ['open', 'refresh']);
+  for (const { payload } of responses) {
+    assert.equal(payload.online, true);
+    assert.deepEqual(payload.accounts, quota.accounts);
+    assert.equal(payload.defaults.accountId, 'codex-personal');
+    assert.equal(payload.defaults.windowId, 'individual');
+  }
+});
+
+test('legacy weekly quota stays primary and an explicitly chosen third-party limit still works', async () => {
+  const quota = parseQuotaLimits({
+    accounts: [{
+      id: 'ag',
+      driver: 'antigravity',
+      limits: { windows: [{ id: '3p-weekly', kind: 'weekly', remainingPercent: 99 }] },
+    }],
+  });
+  const rendered = new Map();
+  const ctrl = createPluginController({
+    sendImage: (context, img) => rendered.set(context, decodeURIComponent(img)),
+    fetchQuotaFn: async () => quota,
+  });
+  const action = ACTIONS.QUOTA_WEEKLY;
+  ctrl.handleMessage({ event: 'willAppear', action, context: 'key' });
+  await ctrl.pollQuota();
+  assert.match(rendered.get('key'), />--</);
+  assert.match(rendered.get('key'), />AG 7D</);
+
+  ctrl.handleMessage({
+    event: 'didReceiveSettings', action, context: 'key',
+    payload: { settings: { accountId: 'ag', windowId: '3p-weekly' } },
+  });
+  assert.match(rendered.get('key'), />99</);
+  assert.match(rendered.get('key'), />3P 7D</);
+});
+
+test('quota inspector shows an unavailable saved limit and lets the user choose the only replacement', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../com.orifer.t3streamdeck.sdPlugin/pi/quota.html'), 'utf8');
+  function element() {
+    return {
+      options: [],
+      listeners: {},
+      value: '',
+      set innerHTML(_) { this.options = []; },
+      get firstChild() { return this.options[0]; },
+      insertBefore(option, sibling) { this.options.splice(this.options.indexOf(sibling), 0, option); },
+      appendChild(option) { this.options.push(option); },
+      addEventListener(event, listener) { this.listeners[event] = listener; },
+    };
+  }
+  const elements = new Map();
+  const document = {
+    createElement: element,
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, element());
+      return elements.get(id);
+    },
+  };
+  const sent = [];
+  class WebSocket {
+    static OPEN = 1;
+    readyState = WebSocket.OPEN;
+    send(data) { sent.push(JSON.parse(data)); }
+  }
+  const inspector = vm.createContext({ document, WebSocket });
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], inspector);
+  inspector.connectElgatoStreamDeckSocket(1234, 'pi', 'registerPropertyInspector', '', JSON.stringify({
+    action: ACTIONS.QUOTA_GAUGE,
+    payload: { settings: { accountId: 'codex-personal', windowId: 'retired' } },
+  }));
+  inspector.message = JSON.stringify({
+    event: 'sendToPropertyInspector',
+    payload: {
+      type: 'quotaOptions',
+      online: true,
+      accounts: [{ id: 'codex-personal', driver: 'codex', windows: [{ id: 'individual', kind: 'monthly' }] }],
+    },
+  });
+  vm.runInContext('websocket.onmessage({ data: message })', inspector);
+  const limit = elements.get('windowSelect');
+  assert.equal(limit.value, '');
+  assert.equal(limit.options[0].textContent, 'Saved limit unavailable');
+  assert.equal(limit.options[0].disabled, true);
+
+  const label = elements.get('tagInput');
+  label.value = 'Personal';
+  label.listeners.input();
+  assert.equal(sent.at(-1).payload.windowId, 'retired');
+
+  limit.value = 'individual';
+  limit.listeners.change();
+  assert.equal(sent.at(-1).payload.windowId, 'individual');
 });
 
 test('attention tap cycles waiting threads and spotlight supports short tap (open) vs long press (cycle)', async () => {
