@@ -75,8 +75,10 @@ function renderQuotaKey({
   }
 
   const tagText = String(tag || '');
-  const tagSize = tagText.length > 6 ? 11 : tagText.length > 3 ? 12 : 14;
-  const tagSpacing = tagText.length > 6 ? 0.8 : tagText.length > 3 ? 1.2 : 2;
+  const tagSize =
+    tagText.length > 12 ? 9 : tagText.length > 9 ? 10 : tagText.length > 6 ? 11 : tagText.length > 3 ? 12 : 14;
+  const tagSpacing =
+    tagText.length > 12 ? 0.4 : tagText.length > 9 ? 0.6 : tagText.length > 6 ? 0.8 : tagText.length > 3 ? 1.2 : 2;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
   <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>

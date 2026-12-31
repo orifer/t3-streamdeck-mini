@@ -120,12 +120,12 @@ function formatProviderShortPrefix(account, win, fallbackDriver = null) {
 
 function buildQuotaTag({ account = null, win = null, settings = {} } = {}) {
   const custom = typeof settings?.tag === 'string' ? settings.tag.trim() : '';
-  if (custom) return custom.slice(0, 8).toUpperCase();
+  if (custom) return custom.slice(0, 16).toUpperCase();
 
   const prefix = formatProviderShortPrefix(account, win, settings?.driver);
   const suffix = formatWindowShortTag(win, settings?.windowKind);
-  if (prefix && suffix) return `${prefix} ${suffix}`.slice(0, 8);
-  return (suffix || prefix || 'QUO').slice(0, 8);
+  if (prefix && suffix) return `${prefix} ${suffix}`.slice(0, 16);
+  return (suffix || prefix || 'QUO').slice(0, 16);
 }
 
 function matchWindowInAccount(account, { windowId = '', windowKind = '' } = {}) {
