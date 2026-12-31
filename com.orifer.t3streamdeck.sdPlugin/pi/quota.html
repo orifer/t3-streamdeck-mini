@@ -69,6 +69,8 @@
       color: #8c8c8c;
       font-size: 11px;
     }
+    .row[hidden] { display: none; }
+    #pairHelp { margin-top: -3px; margin-bottom: 10px; }
     .status.error {
       color: #f87171;
     }
@@ -81,9 +83,23 @@
   </div>
 
   <div class="row">
+    <label for="layoutSelect">Layout</label>
+    <select id="layoutSelect">
+      <option value="single">Single gauge</option>
+      <option value="bars">Double gauge ? Stacked bars</option>
+      <option value="rings">Double gauge ? Concentric rings</option>
+    </select>
+  </div>
+
+  <div class="row" id="windowRow">
     <label for="windowSelect">Limit</label>
     <select id="windowSelect"></select>
   </div>
+  <div class="row" id="pairRow" hidden>
+    <label for="pairSelect">Quota pair</label>
+    <select id="pairSelect" aria-describedby="pairHelp"></select>
+  </div>
+  <div id="pairHelp" class="status" hidden></div>
 
   <div class="row">
     <label for="tagInput">Label</label>
@@ -105,7 +121,12 @@
     let defaults = { accountId: '', driver: '', windowId: '', windowKind: '', tag: '' };
 
     const accountSelect = document.getElementById('accountSelect');
+    const layoutSelect = document.getElementById('layoutSelect');
+    const windowRow = document.getElementById('windowRow');
     const windowSelect = document.getElementById('windowSelect');
+    const pairRow = document.getElementById('pairRow');
+    const pairSelect = document.getElementById('pairSelect');
+    const pairHelp = document.getElementById('pairHelp');
     const tagInput = document.getElementById('tagInput');
     const refreshBtn = document.getElementById('refreshBtn');
     const statusEl = document.getElementById('status');
@@ -167,7 +188,7 @@
       return `${win.label || win.id}${pct}`;
     }
 
-    function computeAutoTag(acc, win) {
+    function computeAutoTag(acc, win, includeWindow = true) {
       let prefix = '';
       if (win && win.isThirdParty) {
         prefix = '3P';
@@ -179,6 +200,7 @@
         else if (d === 'gemini') prefix = 'GEM';
         else if (d) prefix = d.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase();
       }
+      if (!includeWindow) return prefix || 'QUO';
       let suffix = '';
       const k = win && win.kind;
       if (k === 'session') suffix = '5H';
@@ -253,6 +275,59 @@
       tagInput.placeholder = selectedWin ? `Auto (${computeAutoTag(acc, selectedWin)})` : 'Auto';
     }
 
+    function currentLayout() {
+      return settings.layout === 'bars' || settings.layout === 'rings' ? settings.layout : 'single';
+    }
+
+    function preferredPair(acc, win) {
+      const pairs = acc?.quotaPairs || [];
+      return pairs.find((pair) => [pair.sessionId, pair.weeklyId].includes(win?.id)) || pairs[0];
+    }
+
+    function renderLimitControls(acc, eff) {
+      const layout = currentLayout();
+      const savedGroup = settings.doubleGroup || '';
+      const pairs = acc?.quotaPairs || [];
+      const showPair = layout !== 'single' && Boolean(savedGroup || pairs.length);
+      layoutSelect.value = layout;
+      pairRow.hidden = !showPair;
+      windowRow.hidden = showPair;
+      pairHelp.hidden = true;
+
+      if (!showPair) {
+        renderWindowOptions(acc, eff);
+        if (acc && layout !== 'single') {
+          pairHelp.textContent = 'This account has no 5H and 7D pair. Showing a single limit.';
+          pairHelp.hidden = false;
+        }
+        return;
+      }
+
+      pairSelect.innerHTML = '';
+      for (const pair of pairs) {
+        const option = document.createElement('option');
+        option.value = pair.id;
+        option.textContent = `${pair.label} ? 5H + 7D`;
+        pairSelect.appendChild(option);
+      }
+
+      const pair = savedGroup
+        ? pairs.find(({ id }) => id === savedGroup)
+        : preferredPair(acc, findSelectedWindow(acc, eff));
+      const group = pair?.id || savedGroup;
+      if (!pair) {
+        const missing = document.createElement('option');
+        missing.value = group;
+        missing.textContent = 'Saved pair incomplete or unavailable';
+        missing.disabled = true;
+        pairSelect.insertBefore(missing, pairSelect.firstChild || null);
+        pairHelp.textContent = 'Any missing limit appears as -- on the key.';
+        pairHelp.hidden = false;
+      }
+      pairSelect.value = group;
+      tagInput.placeholder = `Auto (${computeAutoTag(acc, { isThirdParty: group === 'third-party' }, false)})`;
+    }
+
     function renderForm() {
       const eff = effectiveSettings();
       accountSelect.innerHTML = '';
@@ -262,7 +337,7 @@
         opt.value = eff.accountId || '';
         opt.textContent = eff.accountId ? `Saved: ${eff.accountId}` : 'No accounts found';
         accountSelect.appendChild(opt);
-        renderWindowOptions(null, eff);
+        renderLimitControls(null, eff);
         tagInput.value = eff.tag || '';
         return;
       }
@@ -281,10 +356,10 @@
         missing.textContent = `Unavailable: ${eff.accountId}`;
         accountSelect.insertBefore(missing, accountSelect.firstChild);
         accountSelect.value = eff.accountId;
-        renderWindowOptions(null, eff);
+        renderLimitControls(null, eff);
       } else if (selectedAcc) {
         accountSelect.value = selectedAcc.id;
-        renderWindowOptions(selectedAcc, eff);
+        renderLimitControls(selectedAcc, eff);
       } else {
         const prompt = document.createElement('option');
         prompt.value = '';
@@ -292,16 +367,50 @@
         prompt.disabled = true;
         accountSelect.insertBefore(prompt, accountSelect.firstChild);
         accountSelect.value = '';
-        renderWindowOptions(null, eff);
+        renderLimitControls(null, eff);
       }
 
       tagInput.value = eff.tag || '';
     }
 
+    layoutSelect.addEventListener('change', () => {
+      const layout = layoutSelect.value;
+      const eff = effectiveSettings();
+      const account = findSelectedAccount(eff);
+      const pair = preferredPair(account, findSelectedWindow(account, eff));
+      const next = { ...settings, layout };
+      if (layout !== 'single' && !next.doubleGroup && pair) {
+        next.accountId = account.id;
+        next.driver = account.driver || '';
+        next.doubleGroup = pair.id;
+        next.windowId = eff.windowId;
+        next.windowKind = eff.windowKind;
+      }
+      saveSettings(next);
+      renderForm();
+    });
+
+    pairSelect.addEventListener('change', () => {
+      const account = accounts.find(({ id }) => id === accountSelect.value);
+      if (!account?.quotaPairs?.some(({ id }) => id === pairSelect.value)) return;
+      const eff = effectiveSettings();
+      saveSettings({
+        ...settings,
+        accountId: account.id,
+        driver: account.driver || '',
+        windowId: eff.windowId,
+        windowKind: eff.windowKind,
+        doubleGroup: pairSelect.value,
+      });
+      renderForm();
+    });
+
     accountSelect.addEventListener('change', () => {
       const selectedAcc = accounts.find((a) => a.id === accountSelect.value) || null;
       const firstWin = findSelectedWindow(selectedAcc, {});
       saveSettings({
+        ...settings,
+        doubleGroup: currentLayout() === 'single' ? '' : preferredPair(selectedAcc, firstWin)?.id || '',
         accountId: selectedAcc ? selectedAcc.id : accountSelect.value,
         driver: selectedAcc ? (selectedAcc.driver || '') : '',
         windowId: firstWin ? firstWin.id : '',
@@ -317,6 +426,7 @@
         ? selectedAcc.windows.find((w) => w.id === windowSelect.value) || null
         : null;
       saveSettings({
+        ...settings,
         accountId: selectedAcc ? selectedAcc.id : accountSelect.value,
         driver: selectedAcc ? (selectedAcc.driver || '') : '',
         windowId: selectedWin ? selectedWin.id : windowSelect.value,

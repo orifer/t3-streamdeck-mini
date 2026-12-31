@@ -36,9 +36,9 @@ function quotaColor(percent) {
   return COLORS.red;
 }
 
-function offlineDot(online) {
+function offlineDot(online, x = 118, y = 26) {
   if (online) return '';
-  return `<circle cx="118" cy="26" r="5" fill="${COLORS.red}"/>`;
+  return `<circle cx="${x}" cy="${y}" r="5" fill="${COLORS.red}"/>`;
 }
 
 // 270-degree circular arc centered at (72, 72), radius 54, starting at 135deg (bottom-left) clockwise to 45deg (bottom-right)
@@ -94,6 +94,64 @@ function renderQuotaKey({
 </svg>`;
 
   return toDataUri(svg);
+}
+
+function renderDoubleQuotaKey({
+  tag = 'QUO',
+  layout = 'bars',
+  session = {},
+  weekly = {},
+  showReset = false,
+  online = true,
+  syncing = false,
+} = {}) {
+  const rings = layout === 'rings';
+  const reset = online && showReset && Boolean(session.resetsIn || weekly.resetsIn);
+  const title = reset ? 'RESET' : tag;
+  const titleSize = title.length > 12 ? 9 : title.length > 8 ? 11 : 14;
+  const windows = [
+    { ...session, period: '5H', radius: 60 },
+    { ...weekly, period: '7D', radius: 49 },
+  ];
+  const gauges = windows.map(({ period, percent, resetsIn, radius }, index) => {
+    const value = online && Number.isFinite(percent)
+      ? Math.max(0, Math.min(100, Math.round(percent)))
+      : null;
+    const available = reset ? Boolean(resetsIn) : value !== null;
+    const text = available ? reset ? resetsIn : `${value}%` : '--';
+    const color = quotaColor(value);
+    const y = rings ? 63 + 24 * index : 57 + 50 * index;
+    const valueSize = rings ? (reset ? 17 : 19) : (reset ? 24 : 30);
+    let track;
+
+    if (rings) {
+      const offset = radius * Math.SQRT1_2;
+      const arc = `M ${(72 - offset).toFixed(2)} ${(70 + offset).toFixed(2)} A ${radius} ${radius} 0 1 1 ${(72 + offset).toFixed(2)} ${(70 + offset).toFixed(2)}`;
+      const thickness = index === 0 ? 7 : 6;
+      track = `<path d="${arc}" fill="none" stroke="${COLORS.track}" stroke-width="${thickness}" stroke-linecap="round"/>`;
+      if (value > 0) {
+        const length = 2 * Math.PI * radius * 0.75;
+        track += `<path d="${arc}" fill="none" stroke="${color}" stroke-width="${thickness}" stroke-linecap="round" stroke-dasharray="${(value * length / 100).toFixed(1)} 400"/>`;
+      }
+    } else {
+      track = `<rect x="16" y="${y + 6}" width="112" height="6" rx="3" fill="${COLORS.track}"/>`;
+      if (value > 0) {
+        track += `<rect x="16" y="${y + 6}" width="${(value * 1.12).toFixed(2)}" height="6" rx="3" fill="${color}"/>`;
+      }
+    }
+
+    return `
+  ${track}
+  <text x="${rings ? 34 : 16}" y="${y}" font-family="${FONT_FAMILY}" font-size="${rings ? 14 : 18}" font-weight="700" fill="${value === null ? COLORS.textSecondary : color}">${period}</text>
+  <text x="${rings ? 110 : 128}" y="${y}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="${valueSize}" font-weight="700" fill="${available ? reset ? COLORS.cyan : COLORS.textPrimary : COLORS.textMuted}">${escapeXml(text)}</text>`;
+  }).join('');
+
+  return toDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <rect width="144" height="144" rx="20" fill="${COLORS.bg}"/>
+  ${gauges}
+  <text x="${rings ? 72 : 16}" y="${rings ? 128 : 24}" text-anchor="${rings ? 'middle' : 'start'}" font-family="${FONT_FAMILY}" font-size="${titleSize}" font-weight="700" fill="${reset || syncing ? COLORS.cyan : COLORS.textSecondary}">${escapeXml(title)}</text>
+  ${offlineDot(online, 127, 16)}
+</svg>`);
 }
 
 function renderAttentionKey({ count = 0, hasFailed = false, pulse = false, online = true } = {}) {
@@ -279,6 +337,7 @@ module.exports = {
   quotaColor,
   wrapTitle,
   renderQuotaKey,
+  renderDoubleQuotaKey,
   renderAttentionKey,
   renderWorkingKey,
   renderIdleKey,

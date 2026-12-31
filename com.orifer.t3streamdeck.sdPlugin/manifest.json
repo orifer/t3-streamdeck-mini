@@ -30,7 +30,7 @@
           "Image": "imgs/plugin-icon"
         }
       ],
-      "Tooltip": "Configurable quota gauge. Choose account/provider, limit window, and optional label in the settings panel.",
+      "Tooltip": "Choose an account, limit, and single or double gauge layout in the settings panel.",
       "UUID": "com.orifer.t3streamdeck.quota.gauge",
       "PropertyInspectorPath": "pi/quota.html",
       "SupportedInMultiActions": false,

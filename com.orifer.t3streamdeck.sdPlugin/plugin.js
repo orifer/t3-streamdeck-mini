@@ -6,9 +6,12 @@ const {
   openT3App,
   formatResetCountdown,
   resolveQuotaSelection,
+  getQuotaPairs,
+  resolveQuotaPair,
 } = require('./lib/t3Client');
 const {
   renderQuotaKey,
+  renderDoubleQuotaKey,
   renderAttentionKey,
   renderWorkingKey,
   renderIdleKey,
@@ -59,9 +62,14 @@ function getEffectiveQuotaSettings(action, rawSettings = {}) {
       (s.windowKind && String(s.windowKind).trim())
   );
 
+  const layout = s.layout === 'bars' || s.layout === 'rings' ? s.layout : 'single';
+  const doubleGroup = typeof s.doubleGroup === 'string' ? s.doubleGroup : '';
+
   if (!hasExplicitTarget) {
     return {
       ...defaults,
+      layout,
+      doubleGroup,
       tag: typeof s.tag === 'string' ? s.tag : defaults.tag,
     };
   }
@@ -71,6 +79,8 @@ function getEffectiveQuotaSettings(action, rawSettings = {}) {
     driver: typeof s.driver === 'string' ? s.driver.trim() : '',
     windowId: typeof s.windowId === 'string' ? s.windowId.trim() : '',
     windowKind: typeof s.windowKind === 'string' ? s.windowKind.trim() : '',
+    layout,
+    doubleGroup,
     tag: typeof s.tag === 'string' ? s.tag : '',
   };
 }
@@ -125,9 +135,29 @@ function createPluginController({
 
     if (QUOTA_ACTION_SET.has(action)) {
       const effective = getEffectiveQuotaSettings(action, settings);
-      const { window: win, tag } = resolveQuotaSelection(state.quota, effective);
+      const { account, window: win, tag } = resolveQuotaSelection(state.quota, effective);
       const showReset = now < (state.showResetUntil[context] || 0);
-      const resetsIn = win?.resetsAt ? formatResetCountdown(win.resetsAt, now) : '';
+      const { online, syncing } = state.quota;
+      const pair = effective.layout === 'single' ? null : resolveQuotaPair(account, win, effective);
+      if (pair) {
+        return sendImage(context, renderDoubleQuotaKey({
+          tag: pair.tag,
+          layout: effective.layout,
+          session: {
+            percent: pair.session?.remainingPercent,
+            resetsIn: formatResetCountdown(pair.session?.resetsAt, now),
+          },
+          weekly: {
+            percent: pair.weekly?.remainingPercent,
+            resetsIn: formatResetCountdown(pair.weekly?.resetsAt, now),
+          },
+          showReset,
+          online,
+          syncing,
+        }));
+      }
+
+      const resetsIn = formatResetCountdown(win?.resetsAt, now);
       return sendImage(
         context,
         renderQuotaKey({
@@ -135,8 +165,8 @@ function createPluginController({
           percent: win ? win.remainingPercent : null,
           resetsIn,
           showReset,
-          online: state.quota.online,
-          syncing: state.quota.syncing,
+          online,
+          syncing,
         })
       );
     }
@@ -206,7 +236,17 @@ function createPluginController({
       type: 'quotaOptions',
       online: state.quota.online,
       readAt: state.quota.readAt,
-      accounts: state.quota.accounts,
+      accounts: state.quota.accounts.map((account) => ({
+        ...account,
+        quotaPairs: getQuotaPairs(account)
+          .filter(({ session, weekly }) => session && weekly)
+          .map(({ id, label, session, weekly }) => ({
+            id,
+            label,
+            sessionId: session.id,
+            weeklyId: weekly.id,
+          })),
+      })),
       defaults: {
         ...defaults,
         accountId: selection.account?.id || '',

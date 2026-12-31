@@ -118,11 +118,12 @@ function formatProviderShortPrefix(account, win, fallbackDriver = null) {
   return name ? name.slice(0, 3).toUpperCase() : '';
 }
 
-function buildQuotaTag({ account = null, win = null, settings = {} } = {}) {
+function buildQuotaTag({ account = null, win = null, settings = {}, includeWindow = true } = {}) {
   const custom = typeof settings?.tag === 'string' ? settings.tag.trim() : '';
   if (custom) return custom.slice(0, 16).toUpperCase();
 
   const prefix = formatProviderShortPrefix(account, win, settings?.driver);
+  if (!includeWindow) return prefix || 'QUO';
   const suffix = formatWindowShortTag(win, settings?.windowKind);
   if (prefix && suffix) return `${prefix} ${suffix}`.slice(0, 16);
   return (suffix || prefix || 'QUO').slice(0, 16);
@@ -180,6 +181,52 @@ function resolveQuotaSelection(quotaState, settings = {}) {
   const tag = buildQuotaTag({ account, win, settings });
 
   return { account, window: win, tag };
+}
+
+const QUOTA_PAIR_GROUPS = [
+  { id: 'primary', label: 'Primary', thirdParty: false, sessionId: 'gemini-5h', weeklyId: 'gemini-weekly' },
+  { id: 'third-party', label: 'Claude & GPT', thirdParty: true, sessionId: '3p-5h', weeklyId: '3p-weekly' },
+];
+
+function getQuotaPairs(account) {
+  const windows = account?.windows || [];
+
+  return QUOTA_PAIR_GROUPS.map(({ id, label, thirdParty, sessionId, weeklyId }) => {
+    const group = windows.filter((win) => Boolean(win.isThirdParty) === thirdParty);
+    function findWindow(kind, minutes, knownId) {
+      const candidates = group.filter((win) =>
+        win.windowDurationMins != null
+          ? win.windowDurationMins === minutes
+          : win.kind === kind || (account?.driver === 'antigravity' && win.id === knownId)
+      );
+      const known = account?.driver === 'antigravity' && candidates.find((win) => win.id === knownId);
+      return known || (candidates.length === 1 ? candidates[0] : null);
+    }
+
+    return {
+      id,
+      label,
+      session: findWindow('session', 300, sessionId),
+      weekly: findWindow('weekly', 10080, weeklyId),
+    };
+  });
+}
+
+function resolveQuotaPair(account, selectedWindow, settings) {
+  const pairs = getQuotaPairs(account);
+  const complete = pairs.filter(({ session, weekly }) => session && weekly);
+  const pair = pairs.find(({ id }) => id === settings.doubleGroup) ||
+    complete.find(({ session, weekly }) => session === selectedWindow || weekly === selectedWindow) ||
+    complete[0];
+  if (!pair) return null;
+
+  const tag = buildQuotaTag({
+    account,
+    win: { isThirdParty: pair.id === 'third-party' },
+    settings,
+    includeWindow: false,
+  });
+  return { ...pair, tag };
 }
 
 function parseQuotaLimits(raw) {
@@ -581,6 +628,8 @@ module.exports = {
   // Pure helpers exported for unit testing & renderers
   parseQuotaLimits,
   resolveQuotaSelection,
+  getQuotaPairs,
+  resolveQuotaPair,
   buildQuotaTag,
   classifyThreads,
   formatResetCountdown,

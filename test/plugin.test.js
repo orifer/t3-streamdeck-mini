@@ -120,7 +120,7 @@ test('quota inspectors wait for an in-flight poll and a new gauge selects an ava
   assert.deepEqual(responses.map(({ context }) => context), ['open', 'refresh']);
   for (const { payload } of responses) {
     assert.equal(payload.online, true);
-    assert.deepEqual(payload.accounts, quota.accounts);
+    assert.deepEqual(payload.accounts, [{ ...quota.accounts[0], quotaPairs: [] }]);
     assert.equal(payload.defaults.accountId, 'codex-personal');
     assert.equal(payload.defaults.windowId, 'individual');
   }
@@ -153,7 +153,7 @@ test('legacy weekly quota stays primary and an explicitly chosen third-party lim
   assert.match(rendered.get('key'), />3P 7D</);
 });
 
-test('quota inspector shows an unavailable saved limit and lets the user choose the only replacement', () => {
+function createQuotaInspector(settings = {}) {
   const html = fs.readFileSync(path.join(__dirname, '../com.orifer.t3streamdeck.sdPlugin/pi/quota.html'), 'utf8');
   function element() {
     return {
@@ -185,17 +185,22 @@ test('quota inspector shows an unavailable saved limit and lets the user choose 
   vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], inspector);
   inspector.connectElgatoStreamDeckSocket(1234, 'pi', 'registerPropertyInspector', '', JSON.stringify({
     action: ACTIONS.QUOTA_GAUGE,
-    payload: { settings: { accountId: 'codex-personal', windowId: 'retired' } },
+    payload: { settings },
   }));
-  inspector.message = JSON.stringify({
-    event: 'sendToPropertyInspector',
-    payload: {
-      type: 'quotaOptions',
-      online: true,
-      accounts: [{ id: 'codex-personal', driver: 'codex', windows: [{ id: 'individual', kind: 'monthly' }] }],
-    },
+  function receive(payload) {
+    inspector.message = JSON.stringify({ event: 'sendToPropertyInspector', payload });
+    vm.runInContext('websocket.onmessage({ data: message })', inspector);
+  }
+  return { elements, sent, receive };
+}
+
+test('quota inspector shows an unavailable saved limit and lets the user choose the only replacement', () => {
+  const { elements, sent, receive } = createQuotaInspector({ accountId: 'codex-personal', windowId: 'retired' });
+  receive({
+    type: 'quotaOptions',
+    online: true,
+    accounts: [{ id: 'codex-personal', driver: 'codex', windows: [{ id: 'individual', kind: 'monthly' }] }],
   });
-  vm.runInContext('websocket.onmessage({ data: message })', inspector);
   const limit = elements.get('windowSelect');
   assert.equal(limit.value, '');
   assert.equal(limit.options[0].textContent, 'Saved limit unavailable');
@@ -209,6 +214,79 @@ test('quota inspector shows an unavailable saved limit and lets the user choose 
   limit.value = 'individual';
   limit.listeners.change();
   assert.equal(sent.at(-1).payload.windowId, 'individual');
+});
+
+test('double gauge layout and pair settings render end to end and preserve the single limit', async () => {
+  const windows = [
+    { id: 'gemini-5h', kind: 'session', remainingPercent: 82, resetsAt: '2026-12-28T01:51:00Z' },
+    { id: 'gemini-weekly', kind: 'weekly', remainingPercent: 24, resetsAt: '2026-12-30T02:00:00Z' },
+    { id: '3p-5h', kind: 'session', remainingPercent: 100 },
+    { id: '3p-weekly', kind: 'weekly', remainingPercent: 0 },
+  ];
+  const monthly = {
+    id: 'codex',
+    driver: 'codex',
+    limits: { windows: [{ id: 'individual', kind: 'monthly', remainingPercent: 50 }] },
+  };
+  const rendered = new Map();
+  const timers = [];
+  let now = Date.parse('2026-12-27T22:00:00Z');
+  const settings = { accountId: 'ag', windowId: 'gemini-weekly' };
+  const { elements, sent, receive } = createQuotaInspector(settings);
+  const action = ACTIONS.QUOTA_GAUGE;
+  const ctrl = createPluginController({
+    sendImage: (context, img) => rendered.set(context, decodeURIComponent(img)),
+    sendToPI: (_action, _context, payload) => receive(payload),
+    fetchQuotaFn: async () => parseQuotaLimits({
+      accounts: [monthly, { id: 'ag', driver: 'antigravity', limits: { windows } }],
+    }),
+    nowFn: () => now,
+    setTimer: (fn) => timers.push(fn),
+  });
+  ctrl.handleMessage({ event: 'willAppear', action, context: 'key', payload: { settings } });
+  ctrl.handleMessage({ event: 'willAppear', action, context: 'other', payload: { settings } });
+  await ctrl.pollQuota();
+  ctrl.handleMessage({ event: 'sendToPlugin', action, context: 'pi', payload: { type: 'getQuotaOptions' } });
+  function select(id, value) {
+    const field = elements.get(id);
+    field.value = value;
+    field.listeners.change();
+    ctrl.handleMessage({
+      event: 'didReceiveSettings', action, context: 'key', payload: { settings: sent.at(-1).payload },
+    });
+  }
+
+  assert.equal(elements.get('layoutSelect').value, 'single');
+  select('layoutSelect', 'bars');
+  assert.equal(elements.get('windowRow').hidden, true);
+  assert.deepEqual(elements.get('pairSelect').options.map(({ value }) => value), ['primary', 'third-party']);
+  assert.match(rendered.get('key'), />82%<.*>24%</s);
+  assert.match(rendered.get('key'), /width="112" height="6"/);
+
+  select('layoutSelect', 'rings');
+  assert.match(rendered.get('key'), / A 60 60 .* A 49 49 /s);
+  ctrl.handleMessage({ event: 'keyDown', action, context: 'key' });
+  assert.match(rendered.get('key'), />3h51m<.*>2d4h<.*>RESET</s);
+  assert.doesNotMatch(rendered.get('other'), />RESET</);
+  await ctrl.pollQuota();
+  now += 3500;
+  timers[0]();
+  assert.match(rendered.get('key'), />82%<.*>24%</s);
+
+  select('pairSelect', 'third-party');
+  assert.match(rendered.get('key'), />100%<.*>0%<.*>3P</s);
+  windows.pop();
+  await ctrl.pollQuota();
+  assert.match(rendered.get('key'), />100%<.*>--<.*>3P</s);
+
+  select('layoutSelect', 'single');
+  assert.equal(elements.get('windowSelect').value, 'gemini-weekly');
+  assert.match(rendered.get('key'), />24<.*>AG 7D</s);
+  select('accountSelect', 'codex');
+  select('layoutSelect', 'rings');
+  assert.equal(elements.get('windowRow').hidden, false);
+  assert.match(elements.get('pairHelp').textContent, /no 5H and 7D pair/);
+  assert.match(rendered.get('key'), />50<.*>CDX MO</s);
 });
 
 test('attention tap cycles waiting threads and spotlight supports short tap (open) vs long press (cycle)', async () => {
